@@ -14,3 +14,5 @@ scripts/build-custom.sh
 .DS_Store
 launcher.log
 Icon?
+# 직원 캐릭터 사진. 공개 저장소라 올리지 않는다.
+avatars/

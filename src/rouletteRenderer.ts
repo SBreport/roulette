@@ -46,7 +46,7 @@ export class RouletteRenderer {
   private _displayCtx!: CanvasRenderingContext2D;
   public sizeFactor = 1;
 
-  protected _images: { [key: string]: HTMLImageElement } = {};
+  protected _images: { [key: string]: CanvasImageSource } = {};
   protected _theme: ColorTheme = Themes.dark;
   private _ad: RoundAd | null = null;
   private _adImageCache: Map<string, HTMLImageElement> = new Map();
@@ -145,7 +145,11 @@ export class RouletteRenderer {
     await Promise.all(loadPromises);
   }
 
-  private getMarbleImage(name: string): CanvasImageSource | undefined {
+  setMarbleImage(name: string, image: CanvasImageSource) {
+    this._images[name] = image;
+  }
+
+  getMarbleImage(name: string): CanvasImageSource | undefined {
     // Priority 1: Hardcoded images
     if (this._images[name]) {
       return this._images[name];
@@ -255,6 +259,11 @@ export class RouletteRenderer {
     } finally {
       this.ctx.restore();
     }
+  }
+
+  renderBattle(draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => void) {
+    draw(this.ctx, this._sceneCanvas.width, this._sceneCanvas.height);
+    this._displayCtx.drawImage(this._sceneCanvas, 0, 0, this._canvas.width, this._canvas.height);
   }
 
   render(renderParameters: RenderParameters, uiObjects: UIObject[]) {

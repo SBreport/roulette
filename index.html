@@ -183,6 +183,8 @@
     const teams = duel ? null : isMatchMode() ? getTeams() : null;
     const racers = duel ? duel.aRacers : teams ? teams.racers : isSeatMode() ? plan.racers : plan.everyone;
     const hues = duel ? duel.aHues : teams ? teams.hues : isSeatMode() ? plan.racerHues : plan.everyoneHues;
+    window.roulette.setGame(isDuel() ? 'marble' : gameMode, Number(document.querySelector('#in_dummies').value));
+    document.documentElement.classList.toggle('battle', isBattle());
     window.roulette.setMarbles(racers, hues);
     rebuildEngineB();
     ready = racers.length > 0;
@@ -242,6 +244,12 @@
       document.querySelector('#in_winnerCount').value = count;
       document.querySelector('#in_winningRank').value = rank;
     }
+    // 설정을 접어도 보이는 한 줄. 자리·매칭에서는 당첨 규칙을 쓰지 않으므로 뺀다.
+    const rule = winnerType === 'custom' ? `${rank}번째` : winnerType === 'last' ? '마지막' : '첫번째';
+    document.querySelector('#settingsSummary').textContent = [
+      ...(seatMode || matchMode ? [] : [rule, `${count}명`]),
+      ...(isBattle() ? [`방해꾼 ${Number(document.querySelector('#in_dummies').value) || 0}`] : []),
+    ].join(' · ');
     window.options.winningRank = rank - 1;
     window.options.winnerCount = count;
     window.roulette.setWinningRank(window.options.winningRank);
@@ -280,6 +288,9 @@
   // 매칭(한 판)과 듀얼(두 판)은 짝 짓는 규칙이 같다. 구슬을 어느 판에 두느냐만 다르다.
   const isMatchMode = () => activeTab === 'match' || activeTab === 'duel';
   const isDuel = () => activeTab === 'duel';
+  // 첫 화면에서 고른 게임: marble(핀볼), battle(배틀로얄, 팽이), hole(구슬치기). 두 판을 나란히 굴리는 듀얼은 핀볼로만 한다.
+  let gameMode = 'marble';
+  const isBattle = () => gameMode !== 'marble' && !isDuel();
   const engineB = () => window.rouletteB;
   const engineBReady = () => !!(window.rouletteB && window.rouletteB.isReady);
   // 자리 배치 상태. 판을 넘겨 누적되므로 굴릴 사람 계산(getSeatPlan)과 패널이 함께 본다.
@@ -289,6 +300,21 @@
   let seatFrom = localStorage.getItem('mbr_seat_from') === 'last' ? 'last' : 'first';
 
   document.addEventListener('DOMContentLoaded', () => {
+    const modeScreen = document.querySelector('#modeScreen');
+    document.querySelector('#btnMode').addEventListener('click', () => modeScreen.showModal());
+    modeScreen.querySelectorAll('[data-mode]').forEach((card) =>
+      card.addEventListener('click', () => {
+        gameMode = card.dataset.mode;
+        modeScreen.close();
+        if (gameMode !== 'marble' && isDuel()) {
+          // 준비가 끝나기 전이면 탭 클릭은 듣는 곳이 없으므로 값도 바꿔 둔다.
+          activeTab = 'memo';
+          document.querySelector('.side-tab[data-tab="memo"]').click();
+        }
+        if (window.roulette && window.roulette.isReady) getReady();
+      })
+    );
+    modeScreen.showModal();
     initialize();
   });
 
@@ -391,9 +417,13 @@
       document.querySelector('#btnStart').disabled = runningA;
       // 레이스 중에 섞으면 구슬이 새로 만들어져 진행이 깨진다.
       document.querySelector('#btnShuffle').disabled = runningA;
+      document.querySelector('#in_names').disabled = runningA;
       document.querySelector('#btnStartB').disabled = runningB;
       document.querySelector('#btnShuffleB').disabled = runningB;
       btnPause.disabled = !running;
+      ['#btnMode', '#in_dummies', '#sltMap'].forEach((selector) => {
+        document.querySelector(selector).disabled = running;
+      });
       pauseIcon.classList.toggle('pause', !paused);
       pauseIcon.classList.toggle('play', paused);
       btnPause.title = paused ? '계속' : '일시정지';
@@ -466,6 +496,22 @@
     document.querySelector('#chkSkill').addEventListener('change', (e) => {
       window.options.useSkills = e.target.matches(':checked');
       window.roulette.setWinningRank(window.options.winningRank);
+    });
+
+    const dummyInput = document.querySelector('#in_dummies');
+    dummyInput.value = localStorage.getItem('mbr_dummies') || '0';
+    dummyInput.addEventListener('change', () => {
+      dummyInput.value = Math.max(0, Math.min(30, parseInt(dummyInput.value, 10) || 0));
+      localStorage.setItem('mbr_dummies', dummyInput.value);
+      getReady();
+    });
+
+    const soundCheck = document.querySelector('#chkSound');
+    soundCheck.checked = localStorage.getItem('mbr_sound') !== 'off';
+    window.roulette.setSound(soundCheck.checked);
+    soundCheck.addEventListener('change', () => {
+      localStorage.setItem('mbr_sound', soundCheck.checked ? 'on' : 'off');
+      window.roulette.setSound(soundCheck.checked);
     });
 
     document.querySelector('#chkDarkMode').addEventListener('change', (e) => {
@@ -611,7 +657,8 @@
 
     // ------------------------------------------------------------ 배속
     // 설정 패널은 시작하면 숨으므로, 배속은 항상 보이는 별도 컨트롤로 둔다.
-    const speedButtons = [...document.querySelectorAll('.speed-btn')];
+    // 정지·일시정지처럼 모양만 같은 버튼은 빼야 한다. 배속 값이 없어 시간이 멈춘다.
+    const speedButtons = [...document.querySelectorAll('.speed-btn[data-speed]')];
     speedButtons.forEach((button) => {
       button.addEventListener('click', () => {
         const value = Number(button.dataset.speed);
@@ -797,6 +844,19 @@
       renderSeats();
     };
 
+    // 컴퓨터에서는 게임 화면을 가리지 않게 명단은 오른쪽 메뉴로, 섞기·시작은 위 막대로 옮긴다.
+    // 폰은 위 막대가 좁고 듀얼은 판마다 시작이 따로라서 판 아래 상자를 그대로 쓴다.
+    const namesBox = document.querySelector('#settings');
+    const startButtons = [document.querySelector('#btnShuffle'), document.querySelector('#btnStart')];
+    const placeNames = () => {
+      const side = !isPhone && !isDuel();
+      document.documentElement.classList.toggle('names-side', side);
+      const actions = namesBox.querySelector('.actions');
+      if (side) document.querySelector('#rosterBody').append(namesInput);
+      else namesBox.insertBefore(namesInput, actions);
+      (side ? document.querySelector('#startSlot') : actions).append(...startButtons);
+    };
+
     const showTab = (tab) => {
       activeTab = tab;
       localStorage.setItem('mbr_tab', tab);
@@ -805,6 +865,7 @@
         panel.hidden = name !== tab;
       });
       document.documentElement.classList.toggle('duel', tab === 'duel');
+      placeNames();
       document.querySelector('#settingsB').hidden = tab !== 'duel';
       if (tab !== 'duel') hideDuelResult();
       if (tab === 'duel') ensureEngineB();
@@ -843,13 +904,31 @@
 
     tabButtons.forEach((button) => button.addEventListener('click', () => showTab(button.dataset.tab)));
 
-    // 폰에서는 시트가 낮아 설정 구획을 접어 두고 머리글로 펼친다. 데스크톱은 항상 펼침.
-    const settingsDock = document.querySelector('#settingsDock');
-    if (isPhone) settingsDock.classList.add('collapsed');
-    document.querySelector('#btnSettingsToggle').addEventListener('click', () => {
-      settingsDock.classList.toggle('collapsed');
-      document.querySelector('#btnSettingsToggle').textContent = settingsDock.classList.contains('collapsed') ? '▲' : '▼';
-    });
+    // 명단과 설정은 머리글을 눌러 접고 편다. 접은 상태는 다음에 열 때도 이어진다.
+    const setupFold = (section, button, key, openAtFirst) => {
+      const show = (open) => {
+        section.classList.toggle('collapsed', !open);
+        button.setAttribute('aria-expanded', open);
+      };
+      show(openAtFirst);
+      button.addEventListener('click', () => {
+        const open = section.classList.contains('collapsed');
+        show(open);
+        localStorage.setItem(key, open ? 'open' : 'closed');
+      });
+    };
+    setupFold(
+      document.querySelector('#rosterDock'),
+      document.querySelector('#btnRosterToggle'),
+      'mbr_fold_roster',
+      namesInput.value.trim() === '' || localStorage.getItem('mbr_fold_roster') !== 'closed'
+    );
+    setupFold(
+      document.querySelector('#settingsDock'),
+      document.querySelector('#btnSettingsToggle'),
+      'mbr_fold_settings',
+      !isPhone && localStorage.getItem('mbr_fold_settings') !== 'closed'
+    );
 
     // 목표 인원이 찬 뒤에도 구슬은 계속 결승선을 지난다. 이번 판 인원까지만 앉힌다.
     window.roulette.addEventListener('finish', (e) => {
@@ -865,6 +944,7 @@
 
     document.addEventListener('names-ready', (e) => {
       seatPlan = e.detail.plan;
+      document.querySelector('#rosterCount').textContent = `${seatPlan.everyone.length}명`;
       if (!window.roulette.isRunning) roundSeats = [];
       renderSeats();
     });
@@ -1031,7 +1111,8 @@
     };
 
     window.roulette.addEventListener('finish', (e) => {
-      if (!matchActive) return;
+      // 배틀은 꼴찌부터 정해지므로 k번째끼리 짝짓는 이 표를 중간에 채울 수 없다. 끝나면 한 번에 채운다.
+      if (!matchActive || isBattle()) return;
       matchArrivals[isDuel() ? 'a' : e.detail.hue < 180 ? 'a' : 'b'].push(e.detail);
       renderMatch();
     });
@@ -1115,7 +1196,8 @@
       settingsTimer = setTimeout(() => {
         settingsTimer = null;
         // 나눠서 굴릴 때 다음 판을 바로 시작할 수 있도록, 남은 사람으로 구슬을 다시 만든다.
-        if (seatRound && isSeatMode()) getReady();
+        // 전원이 앉았으면 다음 판이 없으므로 결과 화면을 그대로 둔다.
+        if (seatRound && isSeatMode() && getSeatPlan().racers.length > 0) getReady();
         setPanelsHidden(false);
       }, 3000);
     });
@@ -1140,7 +1222,8 @@
     });
     mapSelector.addEventListener('change', (e) => {
       const index = e.target.value;
-      window.roulette.setMap(index);
+      [window.roulette, engineBReady() ? engineB() : null].forEach((engine) => engine && engine.setMap(index));
+      getReady();
     });
 
     // const checkDonateButtonLoaded = () => {
@@ -1174,6 +1257,51 @@
   }
 </script>
 <h1 class="sr-only">Marble Roulette - 랜덤 추첨기</h1>
+<dialog id="modeScreen" class="mode-screen" aria-labelledby="modeTitle">
+  <h2 id="modeTitle">무엇으로 뽑을까요?</h2>
+  <div class="mode-cards">
+    <button type="button" class="mode-card" data-mode="marble">
+      <svg viewBox="0 0 120 80" aria-hidden="true">
+        <g fill="#6f8fd6"><circle cx="24" cy="30" r="3" /><circle cx="48" cy="30" r="3" /><circle cx="72" cy="30" r="3" /><circle cx="96" cy="30" r="3" /><circle cx="36" cy="48" r="3" /><circle cx="60" cy="48" r="3" /><circle cx="84" cy="48" r="3" /></g>
+        <path d="M8 58 46 72M112 58 74 72" stroke="#6f8fd6" stroke-width="4" stroke-linecap="round" />
+        <circle cx="58" cy="15" r="8" fill="#ff6b6b" /><circle cx="86" cy="17" r="8" fill="#ffd166" /><circle cx="59" cy="62" r="8" fill="#4ecb8f" />
+      </svg>
+      <strong>핀볼</strong>
+      <span>굴러 내려간 순서로 뽑기</span>
+      <em>최대 200명</em>
+    </button>
+    <button type="button" class="mode-card" data-mode="battle">
+      <svg viewBox="0 0 120 80" aria-hidden="true">
+        <ellipse cx="60" cy="56" rx="46" ry="18" fill="#22354f" /><ellipse cx="60" cy="50" rx="46" ry="18" fill="#3d5a80" stroke="#ff6b6b" stroke-width="2" />
+        <path d="M30 34 42 56 54 34z" fill="#c94f4f" /><ellipse cx="42" cy="34" rx="12" ry="5" fill="#ff6b6b" /><path d="M66 34 78 56 90 34z" fill="#c79a34" /><ellipse cx="78" cy="34" rx="12" ry="5" fill="#ffd166" />
+        <path d="M60 16v12M52 20l4 9M68 20l-4 9" stroke="#fff3b0" stroke-width="3" stroke-linecap="round" />
+      </svg>
+      <strong>배틀로얄</strong>
+      <span>밀어내고 끝까지 버티기</span>
+      <em>최대 30명 (꽝 포함)</em>
+    </button>
+    <button type="button" class="mode-card" data-mode="hole">
+      <svg viewBox="0 0 120 80" aria-hidden="true">
+        <path d="M54 75A24 24 0 0 1 36 52V36A24 24 0 0 1 43 19M66 75A24 24 0 0 0 84 52V36A24 24 0 0 0 77 19" fill="none" stroke="#6f8fd6" stroke-width="4" />
+        <circle cx="54" cy="75" r="4" fill="#ff5a5a" /><circle cx="66" cy="75" r="4" fill="#ff5a5a" />
+        <circle cx="62" cy="10" r="8" fill="#ffd166" /><circle cx="70" cy="42" r="7" fill="#4ecb8f" /><circle cx="52" cy="56" r="7" fill="#ff6b6b" />
+      </svg>
+      <strong>구슬치기</strong>
+      <span>빠지거나, 날아가거나</span>
+      <em>최대 100명 (꽝 포함)</em>
+    </button>
+    <button type="button" class="mode-card" disabled>
+      <svg viewBox="0 0 120 80" aria-hidden="true">
+        <path d="M8 26h104M8 48h104M8 70h104" stroke="#6f8fd6" stroke-width="2" stroke-dasharray="8 6" />
+        <path d="M96 10v62" stroke="#ffffff" stroke-width="5" stroke-dasharray="5 5" />
+        <circle cx="70" cy="16" r="7" fill="#ff6b6b" /><circle cx="44" cy="38" r="7" fill="#ffd166" /><circle cx="58" cy="60" r="7" fill="#4ecb8f" />
+      </svg>
+      <strong>경마</strong>
+      <span>결승선까지 달리기</span>
+      <em>준비 중</em>
+    </button>
+  </div>
+</dialog>
 <div id="dock" class="dock">
   <div id="settings" class="settings board-panel">
     <h3 data-trans>Enter names below</h3>
@@ -1218,6 +1346,13 @@
   <div id="duelResultBody" class="duel-result-body"></div>
 </div>
 <aside id="memo" class="memo">
+  <section id="rosterDock" class="fold roster">
+    <button type="button" id="btnRosterToggle" class="fold-head">
+      <span class="memo-name">명단</span>
+      <span id="rosterCount" class="fold-note"></span>
+    </button>
+    <div id="rosterBody" class="fold-body"></div>
+  </section>
   <div class="side-tabs">
     <button type="button" class="side-tab active" data-tab="memo" data-trans>Memo</button>
     <button type="button" class="side-tab" data-tab="seat" data-trans>Seats</button>
@@ -1281,16 +1416,32 @@
     <div id="duelList" class="seat-map"></div>
     <div class="memo-hint" data-trans>Two boards race at once; A's k-th arrival pairs with B's k-th</div>
   </section>
-  <section id="settingsDock" class="settings side-settings">
-    <div class="memo-head">
+  <section id="settingsDock" class="settings side-settings fold">
+    <button type="button" id="btnSettingsToggle" class="fold-head">
       <span class="memo-name" data-trans>Settings</span>
-      <button type="button" id="btnSettingsToggle" class="memo-btn side-settings-toggle">▲</button>
-    </div>
-    <div class="settings-body">
+      <span id="settingsSummary" class="fold-note"></span>
+    </button>
+    <div class="settings-body fold-body">
       <input type="text" id="in_title" placeholder="Title (e.g. lunch menu)" data-trans="placeholder" />
       <div class="right">
 <div class="settings-rows">
-          <div class="row">
+          <div class="row battle-only">
+            <label for='in_dummies'>
+              <i class="icon bomb"></i>
+              <span data-trans>Blanks</span>
+            </label>
+            <div class="btn-group">
+              <input type="number" id="in_dummies" value="0" min="0" max="30" />
+            </div>
+          </div>
+          <div class="row battle-only">
+            <label for='chkSound'>
+              <i class="icon megaphone"></i>
+              <span data-trans>Sound</span>
+            </label>
+            <input type="checkbox" id="chkSound" checked />
+          </div>
+          <div class="row marble-only">
             <label for='sltMap'>
               <i class="icon map"></i>
               <span data-trans>Map</span>
@@ -1305,7 +1456,7 @@
               </label>
               <input type="checkbox" id="chkAutoRecording" />
             </div>
-            <div class='toggle-item'>
+            <div class='toggle-item marble-only'>
               <label for='chkSkill'>
                 <i class="icon bomb"></i>
                 <span data-trans>Using skills</span>
@@ -1346,6 +1497,9 @@
   </section>
 </aside>
 <div id="speedControl" class="speed-control">
+  <button type="button" id="btnMode" class="speed-btn">모드 선택</button>
+  <span class="speed-sep"></span>
+  <span id="startSlot" class="start-slot"></span>
   <button type="button" class="speed-btn active" data-speed="1">1x</button>
   <button type="button" class="speed-btn" data-speed="2">2x</button>
   <button type="button" class="speed-btn" data-speed="4">4x</button>

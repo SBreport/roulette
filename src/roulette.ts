@@ -1,3 +1,8 @@
+import { HoleSim } from './battle/hole';
+import { HoleView } from './battle/holeView';
+import { BattleSfx } from './battle/sfx';
+import { BattleSim } from './battle/sim';
+import { BattleView, type BattleWinner } from './battle/view';
 import { Camera } from './camera';
 import { canvasHeight, canvasWidth, initialZoom, Skills, Themes, zoomThreshold } from './data/constants';
 import { type StageDef, stages } from './data/maps';
@@ -56,6 +61,16 @@ export class Roulette extends EventTarget {
   private _winnerList: Marble[] = [];
 
   private _uiObjects: UIObject[] = [];
+
+  // 팽이 배틀(battle)과 구슬치기(hole). 이름·색·가중치·당첨 규칙·배속·결과 이벤트는 구슬과 같이 쓰고, 한 판의 진행과
+  // 화면만 바꿔 끼운다. 배틀일 때 _marbles 는 화면에 나오지 않고 참가자 명단 역할만 한다.
+  private _game: 'marble' | 'battle' | 'hole' = 'marble';
+  private _dummies = 0;
+  private _battle: BattleSim | null = null;
+  private _battleView: BattleView | null = null;
+  private _battleRanks: Marble[] = [];
+  private _battleWinners: BattleWinner[] = [];
+  private _sfx = new BattleSfx();
 
   private _autoRecording: boolean = false;
   private _recorder!: VideoRecorder;
@@ -130,6 +145,16 @@ export class Roulette extends EventTarget {
     }
     this._lastTime = currentTime;
 
+    if (this._battle) {
+      while (this._elapsed >= this._updateInterval) {
+        this._stepBattle(this._updateInterval);
+        this._elapsed -= this._updateInterval;
+      }
+      this._render();
+      window.requestAnimationFrame(this._update);
+      return;
+    }
+
     const interval = (this._updateInterval / 1000) * this._timeScale;
 
     while (this._elapsed >= this._updateInterval) {
@@ -192,6 +217,8 @@ export class Roulette extends EventTarget {
           }
         }
         setTimeout(() => {
+          // 그 사이 정지하고 새 판을 만들었으면 같은 번호의 새 구슬을 지우게 된다.
+          if (!this._winners.includes(marble)) return;
           this.physics.removeMarble(marble.id);
         }, 500);
       }
@@ -203,6 +230,33 @@ export class Roulette extends EventTarget {
     this._timeScale = this._calcTimeScale();
 
     this._marbles = this._marbles.filter((marble) => marble.y <= this._stage?.goalY);
+  }
+
+  private _stepBattle(deltaTime: number) {
+    const sim = this._battle;
+    const view = this._battleView;
+    if (!sim || !view) return;
+    sim.step(deltaTime / 1000);
+    this._particleManager.update(deltaTime);
+    for (const event of sim.events.splice(0)) {
+      view.handle(event);
+      if (event.type === 'out' && !event.top.dummy) {
+        const marble = this._marbles[event.top.id];
+        this._battleRanks[event.rank - 1] = marble;
+        this.dispatchEvent(
+          new CustomEvent('finish', { detail: { rank: event.rank, name: marble.name, hue: marble.hue } })
+        );
+      }
+      if (event.type === 'done') {
+        const last = sim.tops.filter((top) => !top.dummy && top.state !== 'out');
+        if (last.length === 1) this._battleRanks[0] = this._marbles[last[0].id];
+        const first = this._winnerRank + 1 - this._winnerCount;
+        const winners = this._battleRanks.slice(first, this._winnerRank + 1);
+        this._battleWinners = winners.map((marble, i) => ({ name: marble.name, hue: marble.hue, rank: first + i + 1 }));
+        this._finishRace(winners);
+      }
+    }
+    view.update(deltaTime / 1000);
   }
 
   private _finishRace(winners: Marble[]) {
@@ -249,6 +303,15 @@ export class Roulette extends EventTarget {
 
   private _render() {
     if (!this._stage) return;
+    const battleView = this._battleView;
+    if (battleView) {
+      this._renderer.renderBattle((ctx, width, height) => {
+        const uiScale = Math.max(1, this._renderer.sizeFactor);
+        battleView.render(ctx, width, height, uiScale, this._theme, this._battleWinners);
+        this._particleManager.render(ctx);
+      });
+      return;
+    }
     const renderParams = {
       camera: this._camera,
       stage: this._stage,
@@ -371,6 +434,30 @@ export class Roulette extends EventTarget {
     this._winnerList = [];
     this._winners = [];
     this._marbles = [];
+    // 확대 중에 정지하면 낮춰 둔 소리가 다음 판까지 이어진다.
+    this._sfx.hush(false);
+    this._battle = null;
+    this._battleView = null;
+    this._battleRanks = [];
+    this._battleWinners = [];
+  }
+
+  public get game() {
+    return this._game;
+  }
+
+  /** 다음 setMarbles 부터 적용된다. dummies 는 순위에 들지 않는 방해꾼(꽝) 수. */
+  public setGame(game: 'marble' | 'battle' | 'hole', dummies = 0) {
+    this._game = game;
+    this._dummies = Math.max(0, Math.min(30, Math.floor(dummies) || 0));
+  }
+
+  public setSound(value: boolean) {
+    this._sfx.enabled = value;
+  }
+
+  public setAvatar(name: string, image: CanvasImageSource) {
+    this._renderer.setMarbleImage(name, image);
   }
 
   public async startRecording() {
@@ -392,6 +479,17 @@ export class Roulette extends EventTarget {
     // 당첨 인원은 1명 이상, 목표 순위까지의 인원을 넘을 수 없다.
     this._winnerCount = Math.max(1, Math.min(options.winnerCount, this._winnerRank + 1));
     this._camera.startFollowingMarbles();
+
+    if (this._battle) {
+      this._sfx.unlock();
+      if (this._autoRecording) this._recorder.start();
+      // 당첨 구간의 맨 앞 순위까지만 가려지면 된다. 1등이 들어가면 한 명 남을 때까지.
+      const last = this._winnerRank + 1;
+      const above = last - this._winnerCount;
+      this._battle.start(above);
+      this._battleView?.setPrize(above + 1, last);
+      return;
+    }
 
     if (this._autoRecording) {
       this._recorder.start().then(() => {
@@ -434,7 +532,7 @@ export class Roulette extends EventTarget {
   }
 
   public setSpeed(value: number) {
-    if (value <= 0) {
+    if (!(value > 0)) {
       throw new Error('Speed multiplier must larger than 0');
     }
     this._speed = value;
@@ -538,6 +636,21 @@ export class Roulette extends EventTarget {
       }
     });
     this._totalMarbleCount = totalCount;
+
+    // 굴릴 사람이 없어도 빈 판을 보여 준다. 만들지 않으면 핀볼 화면이 드러난다.
+    if (this._game !== 'marble') {
+      const dummies = totalCount > 0 ? this._dummies : 0;
+      const image = (name: string) => this._renderer.getMarbleImage(name);
+      if (this._game === 'hole') {
+        const sim = new HoleSim(this._marbles, dummies);
+        this._battle = sim;
+        this._battleView = new HoleView(sim, this._sfx, image);
+      } else {
+        this._battle = new BattleSim(this._marbles, dummies);
+        this._battleView = new BattleView(this._battle, this._sfx, image);
+      }
+      return;
+    }
 
     // 카메라를 구슬 생성 위치 중앙으로 이동 + 줌인
     if (totalCount > 0) {
