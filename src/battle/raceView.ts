@@ -170,7 +170,6 @@ export class RaceView {
   private _queue: Said[] = []; // 아직 말하지 못한 해설
   private _rise = 0; // 밀려 올라가는 중이면 1 에서 0 으로
   private _count = { n: 3, life: 0 };
-  private _crown = { x: 0, y: 0, pop: 0 };
   private _cheer = 0;
   private _moves = new Map<Runner, Move>();
   private _title: { text: string; age: number; color: string } | null = null; // 비기의 이름
@@ -605,8 +604,7 @@ export class RaceView {
         this._title = { text: '골인!', age: 0, color: GOLD };
         break;
       case 'lead':
-        // 왕관과 순위판이 먼저 알려 주므로, 크게 떠드는 것은 마지막 직선에서만.
-        this._crown.pop = 1;
+        // 순위판이 먼저 알려 주므로, 크게 떠드는 것은 마지막 직선에서만.
         if (event.level < 3) break;
         this._sfx.crown(3);
         this._sfx.cheer(0.6);
@@ -850,7 +848,6 @@ export class RaceView {
       else this._burst(top.x - 6, top.y, 8, 2, ART_COLORS[id], 50);
     }
     this._cheer = fade(this._cheer, 0.6);
-    this._crown.pop = fade(this._crown.pop, 2.5);
     if (sim.done) this._doneFor += dt;
     const slow = dt * sim.slow;
     this._pops.forEach((pop) => (pop.age += dt));
@@ -1020,14 +1017,6 @@ export class RaceView {
     const ease = Math.min(1, dt * (this._look || sim.duel ? 5 : 4));
     this._x += (aim.x - this._x) * ease;
     this._y += (aim.y - this._y) * ease;
-    const [lead] = sim.order;
-    if (lead) {
-      const hop = Math.min(1, dt * 12);
-      // 함께 달려야 뒤로 처져 뒷사람 얼굴을 가리지 않는다.
-      this._crown.x += lead.vx * dt;
-      this._crown.x += (lead.x - this._crown.x) * (sim.time < 0 ? 1 : hop);
-      this._crown.y += (lead.y - lead.z - this._crown.y) * hop;
-    }
   }
 
   // ---------------------------------------------------------------- 그리기
@@ -1967,7 +1956,6 @@ export class RaceView {
       this._shadow(ctx, sim.planet.x, y, 8 + 34 * (1 - k));
       put(ctx, this._planetArt, sim.planet.x - 190 * k - 32, y - 260 * k - 58);
     }
-    if (sim.running && sim.time > 0 && sim.finished === 0) this._drawCrown(ctx);
   }
 
   private _drawShot(ctx: Ctx, shot: Shot, floor: number) {
@@ -2080,37 +2068,6 @@ export class RaceView {
     if (top.ride !== 'prop') return RIDE_LIFT[top.ride ?? 'none'];
     const prop = this._sim.props.find((item) => item.target === top && item.step === 'ride');
     return prop ? thingArt(prop.thing).height * 0.6 : 0;
-  }
-
-  private _drawCrown(ctx: Ctx) {
-    // 1위 앞은 늘 비어 있으므로 머리 오른쪽에 둔다.
-    const [lead] = this._sim.order;
-    const x = this._crown.x + (lead?.mood?.kind === 'giant' ? 38 : 20);
-    const ride = lead ? this._lift(lead) + (lead.mood?.kind === 'giant' ? 24 : 0) : 0;
-    const y = ROAD + this._crown.y - 29 - ride - this._crown.pop * 8 + Math.sin(this._clock * 6);
-    const crown = [
-      x - 6.5,
-      y + 7,
-      x - 7.5,
-      y - 1,
-      x - 3.5,
-      y + 2.5,
-      x,
-      y - 3,
-      x + 3.5,
-      y + 2.5,
-      x + 7.5,
-      y - 1,
-      x + 6.5,
-      y + 7,
-      x - 6.5,
-      y + 7,
-    ];
-    line(ctx, crown, 2.4, INK);
-    ctx.fillStyle = GOLD;
-    ctx.fill();
-    line(ctx, crown, 0.6, GOLD);
-    oval(ctx, x, y + 4, 1.5, 1.5, '#e0202e');
   }
 
   private _drawRunner(ctx: Ctx, top: Runner, x: number, y: number) {

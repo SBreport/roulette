@@ -109,7 +109,9 @@ const DROP_LAST = 0.65;
 const RAIN = 0.35;
 export const HUSH = 0.15;
 const REST = 0.5;
-const SMOKE = 1.2;
+const SMOKE = 0.75;
+/** 마지막 폭발 뒤 승부를 숨겨 두는 시간 */
+const HIDE = 0.45;
 const END = 0.8;
 /** 테두리 경고 시간과 줄어드는 시간 */
 const WARN = 0.5;
@@ -269,7 +271,7 @@ export class BombSim {
     for (const top of this.tops) if (top.state === 'out') top.fall += dt;
     if (this.smoke > 0) {
       this.smoke = Math.max(0, this.smoke - dt);
-      if (this.smoke <= SMOKE - 0.9) this._out();
+      if (this.smoke <= SMOKE - HIDE) this._out();
     }
     if (this.done) return;
     if (this._end > 0) {

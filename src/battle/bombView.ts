@@ -28,7 +28,7 @@ const HANDS = 36; // 발끝에서 머리 위 폭탄 가운데까지
 const BOMB_R = 7.5;
 const FLY_TIME = 0.6;
 const SAVOR = 0.6; // 끝나고 결과를 띄우기까지
-const CLEAR = 0.7; // 마지막 연기가 걷히는 시간
+const CLEAR = 0.45; // 마지막 연기가 걷히는 시간
 const STAMP_TIME = 1;
 const COUNT_LIFE = 0.68;
 const SQUASH = 0.62; // 바닥을 눕히는 정도
@@ -72,7 +72,7 @@ export class BombView {
   private _shake = 0;
   private _hush: { bomb: number; age: number } | null = null;
   /** 마지막 폭발의 연기. after 는 결과가 나온 뒤 흐른 시간, 그 전에는 -1 */
-  private _smoke: { after: number } | null = null;
+  private _smoke: { after: number; at: Point[] } | null = null;
   private _sooty: Player | null = null;
   private _passes = new Map<number, { from: Player; to: Player; back: boolean }>();
   private _seen = new Map<number, { p: number; stuck: boolean; holder: Player; to: Player | null }>();
@@ -183,7 +183,7 @@ export class BombView {
     this._shake = 0.4;
     // 마지막 대결은 누가 졌는지 보이면 안 되므로 날아가는 몸도 파편도 없다.
     if (smoke) {
-      this._smoke = { after: -1 };
+      this._smoke = { after: -1, at: [...this._standing(), victim].map(({ x, y }) => ({ x, y })) };
       return;
     }
     this._fly.set(victim, { x: victim.x, y: victim.y, age: 0 });
@@ -487,7 +487,9 @@ export class BombView {
     if (!this._smoke) sim.bombs.forEach((bomb) => this._drawBomb(ctx, bomb));
     this._drawBooms(ctx);
     this._drawFliers(ctx);
-    if (!over) this._drawNames(ctx, order, ui, width);
+    this._drawSmoke(ctx);
+    // 남은 이름이 하나뿐이면 연기가 걷히기 전에 승부가 드러난다.
+    if (!over && !(this._smoke && this._smoke.after < 0)) this._drawNames(ctx, order, ui, width);
     this._drawStamps(ctx, ui);
     ctx.restore();
 
@@ -498,7 +500,6 @@ export class BombView {
       ctx.fillStyle = `rgba(255, 255, 255, ${this._flash * this._flash})`;
       ctx.fillRect(0, 0, width, height);
     }
-    this._drawSmoke(ctx, width, height);
   }
 
   private _drawBoard(ctx: Ctx) {
@@ -957,31 +958,34 @@ export class BombView {
     ctx.globalAlpha = 1;
   }
 
-  // 마지막 연기. 결과가 나오기 전에는 한 점도 비치지 않게 바탕부터 꽉 칠한다.
-  private _drawSmoke(ctx: Ctx, width: number, height: number) {
+  // 마지막 연기. 화면은 그대로 두고 남은 두 사람만 똑같이 가린다.
+  private _drawSmoke(ctx: Ctx) {
     if (!this._smoke) return;
-    const after = Math.max(0, this._smoke.after);
-    const k = clamp(after / CLEAR);
+    const k = clamp(this._smoke.after / CLEAR);
     if (k >= 1) return;
+    const { s } = this._now;
     ctx.save();
-    ctx.globalAlpha = (1 - k) ** 1.5;
-    ctx.fillStyle = '#4a4360';
-    ctx.fillRect(0, 0, width, height);
-    // 가장자리가 흐린 뭉치를 소용돌이로 흩어 놓는다. 위쪽 빛과 아래쪽 그늘이 겹쳐 몽글해 보인다.
-    const wide = Math.hypot(width, height) / 2;
-    for (let i = 0; i < 46; i++) {
-      const turn = i * 2.4 + Math.sin(this._clock * 0.9 + i) * 0.12;
-      // 걷힐 때는 가운데에서 바깥으로 밀려난다.
-      const far = wide * Math.sqrt(1 - i / 46) * (1 + k * k * 1.2);
-      const size = wide * (0.2 + ((i * 7) % 5) * 0.025);
-      const x = width / 2 + Math.cos(turn) * far;
-      const y = height / 2 + Math.sin(turn) * far;
-      const puff = ctx.createRadialGradient(x - size * 0.2, y - size * 0.35, 0, x, y, size);
-      puff.addColorStop(0, ['#9a92b4', '#8a82a6', '#a69ebe'][i % 3]);
-      puff.addColorStop(0.7, 'rgba(88, 80, 116, 0.75)');
-      puff.addColorStop(1, 'rgba(74, 67, 96, 0)');
-      ctx.fillStyle = puff;
-      ctx.fillRect(x - size, y - size, size * 2, size * 2);
+    for (const spot of this._smoke.at) {
+      const foot = this._at(spot.x, spot.y);
+      const cy = foot.y - 17 * s;
+      // 몸이 비치지 않게 속을 먼저 채우고, 흐린 뭉치로 둘레를 몽글하게 두른다.
+      ctx.globalAlpha = clamp(1 - k * 3);
+      oval(ctx, foot.x, cy, 19 * s, 23 * s, '#6f6790');
+      ctx.globalAlpha = (1 - k) ** 1.5;
+      for (let i = 0; i < 12; i++) {
+        const turn = i * 2.4 + Math.sin(this._clock * 0.9 + i) * 0.12;
+        // 걷힐 때는 바깥으로 밀려난다.
+        const far = (i < 9 ? 19 : 8) * (1 + k * 0.9) * s;
+        const size = (13 + ((i * 7) % 5) * 1.5) * s;
+        const x = foot.x + Math.cos(turn) * far;
+        const y = cy + Math.sin(turn) * far - k * 10 * s;
+        const puff = ctx.createRadialGradient(x - size * 0.2, y - size * 0.35, 0, x, y, size);
+        puff.addColorStop(0, ['#9a92b4', '#8a82a6', '#a69ebe'][i % 3]);
+        puff.addColorStop(0.7, 'rgba(88, 80, 116, 0.6)');
+        puff.addColorStop(1, 'rgba(74, 67, 96, 0)');
+        ctx.fillStyle = puff;
+        ctx.fillRect(x - size, y - size, size * 2, size * 2);
+      }
     }
     ctx.restore();
   }

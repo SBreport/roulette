@@ -2,6 +2,8 @@ import { BombSim } from './battle/bomb';
 import { BombView } from './battle/bombView';
 import { HoleSim } from './battle/hole';
 import { HoleView } from './battle/holeView';
+import { PachinkoSim } from './battle/pachinko';
+import { PachinkoView } from './battle/pachinkoView';
 import { RaceSim } from './battle/race';
 import { RaceView } from './battle/raceView';
 import { BattleSfx } from './battle/sfx';
@@ -29,7 +31,7 @@ import { bound } from './utils/bound.decorator';
 import { parseName, shuffle } from './utils/utils';
 import { VideoRecorder } from './utils/videoRecorder';
 
-type Game = 'marble' | 'battle' | 'hole' | 'race' | 'bomb';
+type Game = 'marble' | 'battle' | 'hole' | 'race' | 'bomb' | 'pachinko';
 
 // 핀볼이 아닌 게임의 진행과 화면. 사건 종류는 게임마다 다르고, 여기서는 순위(out)와 끝(done)만 본다.
 type BattleStage = {
@@ -85,7 +87,7 @@ export class Roulette extends EventTarget {
 
   private _uiObjects: UIObject[] = [];
 
-  // 팽이 배틀(battle), 구슬치기(hole), 경주(race), 폭탄 돌리기(bomb). 이름·색·가중치·당첨 규칙·배속·결과 이벤트는 구슬과 같이 쓰고, 한 판의 진행과
+  // 팽이 배틀(battle), 구슬치기(hole), 경주(race), 폭탄 돌리기(bomb), 구슬 받기(pachinko). 이름·색·가중치·당첨 규칙·배속·결과 이벤트는 구슬과 같이 쓰고, 한 판의 진행과
   // 화면만 바꿔 끼운다. 배틀일 때 _marbles 는 화면에 나오지 않고 참가자 명단 역할만 한다.
   private _game: Game = 'marble';
   private _dummies = 0;
@@ -686,6 +688,10 @@ export class Roulette extends EventTarget {
         const sim = new BombSim(this._marbles, dummies);
         this._battle = sim;
         this._battleView = new BombView(sim, this._sfx, image);
+      } else if (this._game === 'pachinko') {
+        const sim = new PachinkoSim(this._marbles, dummies);
+        this._battle = sim;
+        this._battleView = new PachinkoView(sim, this._sfx, image);
       } else {
         const sim = new BattleSim(this._marbles, dummies);
         this._battle = sim;
