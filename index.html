@@ -190,6 +190,7 @@
     document.documentElement.classList.toggle('spin', isBattle() && ['battle', 'bomb', 'pachinko'].includes(gameMode));
     document.documentElement.classList.toggle('hole', isBattle() && gameMode === 'hole');
     document.documentElement.classList.toggle('race', isBattle() && gameMode === 'race');
+    document.querySelector('#stillPick').hidden = isDuel() || gameMode !== 'pachinko';
     window.roulette.setMarbles(racers, hues);
     rebuildEngineB();
     ready = racers.length > 0;
@@ -295,7 +296,7 @@
   const isDuel = () => activeTab === 'duel';
   // 첫 화면에서 고른 게임: marble(핀볼), battle(배틀로얄, 팽이), hole(구슬치기), race(경주), bomb(폭탄 돌리기), pachinko(구슬 받기). 두 판을 나란히 굴리는 듀얼은 핀볼로만 한다.
   let gameMode = 'marble';
-  let gameStill = false; // 구슬 받기의 고정 모드. 제자리에 서서 받는다
+  let gameStill = localStorage.getItem('mbr_still') === 'on'; // 구슬 받기의 고정 모드. 제자리에 서서 받는다
   const isBattle = () => gameMode !== 'marble' && !isDuel();
   const engineB = () => window.rouletteB;
   const engineBReady = () => !!(window.rouletteB && window.rouletteB.isReady);
@@ -311,7 +312,6 @@
     modeScreen.querySelectorAll('[data-mode]').forEach((card) =>
       card.addEventListener('click', () => {
         gameMode = card.dataset.mode;
-        gameStill = 'still' in card.dataset;
         modeScreen.close();
         if (gameMode !== 'marble' && isDuel()) {
           // 준비가 끝나기 전이면 탭 클릭은 듣는 곳이 없으므로 값도 바꿔 둔다.
@@ -414,6 +414,24 @@
     const btnStop = document.querySelector('#btnStop');
     const pauseIcon = btnPause.querySelector('.icon');
 
+    const stillButtons = [...document.querySelectorAll('#stillPick button')];
+    const showStill = () => {
+      stillButtons.forEach((button) => {
+        const on = (button.dataset.still === 'on') === gameStill;
+        button.classList.toggle('active', on);
+        button.setAttribute('aria-pressed', on);
+      });
+    };
+    stillButtons.forEach((button) => {
+      button.addEventListener('click', () => {
+        gameStill = button.dataset.still === 'on';
+        localStorage.setItem('mbr_still', button.dataset.still);
+        showStill();
+        getReady();
+      });
+    });
+    showStill();
+
     // 시작/일시정지/정지의 눌림 가능 여부를 한 곳에서 맞춘다.
     const bothEngines = () => (isDuel() && engineBReady() ? [window.roulette, engineB()] : [window.roulette]);
     const updateTransport = () => {
@@ -424,6 +442,7 @@
       document.querySelector('#btnStart').disabled = runningA;
       // 레이스 중에 섞으면 구슬이 새로 만들어져 진행이 깨진다.
       document.querySelector('#btnShuffle').disabled = runningA;
+      stillButtons.forEach((button) => (button.disabled = runningA));
       document.querySelector('#in_names').disabled = runningA;
       document.querySelector('#btnStartB').disabled = runningB;
       document.querySelector('#btnShuffleB').disabled = runningB;
@@ -863,7 +882,7 @@
     // 컴퓨터에서는 게임 화면을 가리지 않게 명단은 오른쪽 메뉴로, 섞기·시작은 위 막대로 옮긴다.
     // 폰은 위 막대가 좁고 듀얼은 판마다 시작이 따로라서 판 아래 상자를 그대로 쓴다.
     const namesBox = document.querySelector('#settings');
-    const startButtons = [document.querySelector('#btnShuffle'), document.querySelector('#btnStart')];
+    const startButtons = ['#btnShuffle', '#stillPick', '#btnStart'].map((id) => document.querySelector(id));
     const placeNames = () => {
       const side = !isPhone && !isDuel();
       document.documentElement.classList.toggle('names-side', side);
@@ -1370,7 +1389,7 @@
       <span>터지기 전에 옆 사람에게</span>
       <em>최대 20명 (꽝 포함)</em>
     </button>
-    <div class="mode-card" role="group" aria-label="구슬 받기">
+    <button type="button" class="mode-card" data-mode="pachinko">
       <svg viewBox="0 0 120 80" aria-hidden="true">
         <g fill="#6f8fd6"><circle cx="34" cy="14" r="2.5" /><circle cx="52" cy="14" r="2.5" /><circle cx="70" cy="14" r="2.5" /><circle cx="88" cy="14" r="2.5" /><circle cx="43" cy="24" r="2.5" /><circle cx="61" cy="24" r="2.5" /><circle cx="79" cy="24" r="2.5" /></g>
         <g fill="#6f8fd6"><circle cx="34" cy="34" r="2.5" /><circle cx="52" cy="34" r="2.5" /><circle cx="70" cy="34" r="2.5" /><circle cx="88" cy="34" r="2.5" /></g>
@@ -1379,12 +1398,9 @@
         <path d="M17 52h18l-3 9H20zM52 55h18l-3 8H55zM87 52h18l-3 9H90z" fill="#c79a34" />
       </svg>
       <strong>구슬 받기</strong>
-      <div class="mode-picks">
-        <button type="button" data-mode="pachinko">뛰어다니기</button>
-        <button type="button" data-mode="pachinko" data-still>고정</button>
-      </div>
+      <span>제발 나한테 와라</span>
       <em>최대 20명 (꽝 포함)</em>
-    </div>
+    </button>
   </div>
 </dialog>
 <div id="dock" class="dock">
@@ -1396,6 +1412,10 @@
         <i class="icon shuffle"></i>
         <span data-trans>Shuffle</span>
       </button>
+      <div id="stillPick" class="still-pick" role="group" aria-label="받는 방식" hidden>
+        <button type="button" class="speed-btn" data-still="off">뛰어다니기</button>
+        <button type="button" class="speed-btn" data-still="on">고정</button>
+      </div>
       <button id="btnStart">
         <i class="icon play"></i>
         <span data-trans>Start</span>
