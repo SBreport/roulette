@@ -1,3 +1,4 @@
+import { inkOf } from './colors';
 import { fontFamily } from './data/constants';
 import type { Marble } from './marble';
 import type { RenderParameters } from './rouletteRenderer';
@@ -98,7 +99,7 @@ export class RankRenderer implements UIObject {
     winners.forEach((marble: { hue: number; name: string }, rank: number) => {
       const y = rank * this.fontHeight;
       if (y >= startY && y <= startY + ctx.canvas.height) {
-        ctx.fillStyle = `hsl(${marble.hue} 100% ${theme.marbleLightness}`;
+        ctx.fillStyle = inkOf(marble.hue, 100, theme.marbleLightness);
         const mark = this.isWinningRank(rank, winnerRank, winnerCount) ? '☆' : '\u2714';
         ctx.strokeText(`${mark} ${marble.name} #${rank + 1}`, startX, 20 * scale + y);
         ctx.fillText(`${mark} ${marble.name} #${rank + 1}`, startX, 20 * scale + y);
@@ -111,7 +112,7 @@ export class RankRenderer implements UIObject {
         // 아직 통과하지 않았어도 당첨 구간에 드는 순위면 별표를 붙인다.
         const overallRank = rank + winners.length;
         const mark = this.isWinningRank(overallRank, winnerRank, winnerCount) ? '☆ ' : '';
-        ctx.fillStyle = `hsl(${marble.hue} 100% ${theme.marbleLightness}`;
+        ctx.fillStyle = inkOf(marble.hue, 100, theme.marbleLightness);
         ctx.strokeText(`${mark}${marble.name} #${overallRank + 1}`, startX, 20 * scale + y);
         ctx.fillText(`${mark}${marble.name} #${overallRank + 1}`, startX, 20 * scale + y);
       }

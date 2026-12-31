@@ -1,6 +1,10 @@
+import { hueAt, inkOf } from './colors';
 import './localization';
 import options from './options';
 import { Roulette } from './roulette';
+
+// 자리·매칭 화면의 글자도 구슬과 같은 색을 쓴다.
+(window as any).colors = { hueAt, inkOf };
 
 const roulette = new Roulette();
 
@@ -27,6 +31,7 @@ const roulette = new Roulette();
       ctx.clip();
       ctx.drawImage(image, (image.width - side) / 2, image.height * 0.04, side, side, 0, 0, size, size);
       roulette.setAvatar(name, canvas);
+      document.dispatchEvent(new Event('avatar-ready'));
     };
     image.src = `avatars/${encodeURIComponent(file)}`;
   }

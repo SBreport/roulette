@@ -141,6 +141,15 @@ export class BattleSfx {
     this._tone('triangle', freq, freq * 0.8, 0.03, 0.02 + level * 0.06);
   }
 
+  /** 어둠 속의 웃음소리. 으, 하하하하 */
+  laugh() {
+    this._tone('sawtooth', 105, 150, 0.4, 0.4);
+    for (let i = 0; i < 6; i++) {
+      this._tone('sawtooth', 235 - i * 14, 120 - i * 6, 0.19, 0.42, 0.42 + i * 0.21);
+      this._tone('sine', 118 - i * 7, 60, 0.2, 0.6, 0.42 + i * 0.21);
+    }
+  }
+
   /** 컵 속에서 와르르 */
   rattle() {
     this._burst(2200 + Math.random() * 2200, 0.05, 0.45);
@@ -166,6 +175,18 @@ export class BattleSfx {
     for (let i = 0; i < 9; i++) this._tone('square', 95, 60, 0.07, 0.16, i * 0.13);
   }
 
+  /** 불빛이 위아래를 오갈 때: 띡. 급해질수록 높게 */
+  blink(level: number) {
+    this._tone('square', 330 + level * 330, 330 + level * 330, 0.05, 0.1);
+  }
+
+  /** 구멍이 닫힐 때: 철컹 */
+  shut() {
+    this._tone('sine', 140, 45, 0.25, 0.9);
+    this._burst(1400, 0.12, 0.5, 'bandpass', 500);
+    this._tone('triangle', 620, 380, 0.18, 0.2);
+  }
+
   /** 발사대: 뿅 */
   launch() {
     if (!this._ctx) return;
@@ -182,8 +203,78 @@ export class BattleSfx {
     this._tone('sine', 1900, 160, 0.9, 0.16, 0.4, this._master);
   }
 
+  /** 경주 배경 음악의 한 박. 오락실처럼 네모난 소리로 달린다. */
+  beat(step: number, hot: boolean) {
+    const root = [110, 110, 87.3, 98][Math.floor(step / 16) % 4] * (hot ? 1.122 : 1);
+    if (step % 2 === 0) this._tone('square', step % 4 ? root * 2 : root, step % 4 ? root * 2 : root, 0.1, 0.1);
+    const tune = [4, 0, 5, 6, 0, 5, 4, 0, 6, 0, 8, 6, 5, 0, 4, 5][step % 16];
+    if (tune) this._tone('square', root * tune, root * tune, 0.08, 0.045);
+    if (step % 4 === 2) this._burst(6000, 0.03, 0.12, 'highpass');
+  }
+
+  /** 중계 글자가 찍힐 때: 톡톡톡 */
+  blip() {
+    this._tone('square', 520 + Math.random() * 120, 480, 0.025, 0.035);
+  }
+
+  /** 1위가 바뀔 때. 단계가 높을수록 화려하다. */
+  crown(level: number) {
+    [660, 880, 1175, 1568]
+      .slice(0, level + 1)
+      .forEach((freq, i) => this._tone('square', freq, freq, 0.1, 0.09, i * 0.07));
+  }
+
+  /** 번개: 찌지직 */
+  zap() {
+    this._burst(5200, 0.3, 0.9, 'highpass', 900);
+    this._tone('sawtooth', 1900, 60, 0.3, 0.3);
+  }
+
+  /** 공룡: 크아앙 */
+  roar() {
+    this._tone('sawtooth', 210, 62, 0.75, 0.45);
+    this._tone('square', 148, 48, 0.8, 0.22);
+    this._burst(700, 0.7, 0.5, 'lowpass', 160);
+  }
+
+  /** 기차: 빠아앙 */
+  horn() {
+    [311, 370, 466].forEach((freq) => {
+      this._tone('sawtooth', freq, freq, 0.28, 0.13);
+      this._tone('sawtooth', freq, freq * 0.98, 0.7, 0.13, 0.34);
+    });
+  }
+
+  /** 행성이 떨어진다: 슈우우 */
+  whistle() {
+    this._tone('sine', 1900, 180, 1.6, 0.25);
+  }
+
+  /** 넘어질 때: 삐끗 */
+  slip() {
+    this._tone('square', 680, 210, 0.16, 0.08);
+  }
+
+  /** 관중: 와아아 */
+  cheer(volume = 0.35) {
+    this._burst(1100, 1.5, volume, 'bandpass', 1700);
+  }
+
   banner() {
     this._burst(500, 0.35, 0.35, 'bandpass', 3500);
+  }
+
+  /** 칼을 쥐는 소리 */
+  sheen() {
+    this._tone('triangle', 1900, 2700, 0.5, 0.16, 0, this._master);
+    this._tone('sine', 3800, 4100, 0.7, 0.07, 0.05, this._master);
+  }
+
+  /** 한 번에 베고 지나가는 소리. 다른 소리가 죽어 있어도 들려야 한다. */
+  slash() {
+    this._tone('sawtooth', 2600, 180, 0.16, 0.22, 0, this._master);
+    this._tone('triangle', 3100, 2950, 0.9, 0.16, 0.05, this._master);
+    this._tone('sine', 4650, 4500, 1.1, 0.08, 0.06, this._master);
   }
 
   win() {

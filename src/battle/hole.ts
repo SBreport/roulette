@@ -14,6 +14,7 @@ export const PAD = { from: 0.42, to: 0.95 }; // 발사대가 놓인 각도(맨 �
 // 아래 두 값이 위로 나가는 비율을 정한다. 지금은 10명 판에서 넷 중 하나쯤. 더 잦으면 놀랍지 않다.
 const PAD_BASE = 14;
 const PAD_BOOST = 0.4;
+const PAD_UP = 19; // 위가 열리는 차례에는 위까지 닿게 쏜다
 
 const GRAVITY = 7;
 const WALL_BOUNCE = 0.92;
@@ -34,7 +35,11 @@ const OPEN_TIME = 3; // 그 뒤 아래가 이만큼에 걸쳐 벌어지고
 const LID_DELAY = 3; // 위는 이만큼 늦게
 const LID_TIME = 8; // 찔끔찔끔 벌어진다
 const SHAKE_REACH = 0.8;
-const CROWD = 8; // 이보다 많이 빠져야 하면 구멍을 넓게 열어 둔다
+const CROWD = 8; // 이보다 많이 빠져야 하면 한꺼번에 쏟아지지 않게 문을 여러 번 여닫는다
+export const WARN_TIME = 1.3; // 위아래 불빛이 번갈아 깜빡이며 어느 쪽이 열릴지 애태우는 시간
+export const CALM_TIME = 1.1; // 닫힌 뒤 숨 돌리는 시간
+const UP_CHANCE = 0.3; // 첫 문은 늘 아래, 그다음부터는 가끔 위가 열린다
+const UP_TIME = 4.5; // 위는 잘 안 빠지므로 이만큼만 열어 둔다
 
 type Body = { x: number; y: number; vx: number; vy: number };
 
@@ -51,7 +56,10 @@ export class HoleSim extends BattleSim {
   lid = 0;
   /** 흔드는 동안 판이 제자리에서 벗어난 거리 */
   sway = { x: 0, y: 0 };
+  /** 많이 남았을 때 여닫는 문. 막판이면 null */
+  wave: { step: 'warn' | 'open' | 'calm'; t: number; up: boolean; goal: number } | null = null;
   private _openFor = 0;
+  private _endFrom = 0; // 막판이 시작된 때
   private _lastCount = -1;
   private _calm = false;
   private _lifted = false;
@@ -221,22 +229,57 @@ export class HoleSim extends BattleSim {
     this._stepFocus(realDt);
   }
 
-  // 많이 남았을 때는 활짝 열어 우르르 빠지게 한다. 막판에는 한 명이 빠질 때마다 닫혔다가 천천히 벌어진다.
-  // 끝없이 벌어지므로 반드시 끝난다.
+  // 막판에는 한 명이 빠질 때마다 닫혔다가 천천히 벌어진다. 끝없이 벌어지므로 반드시 끝난다.
   private _stepHole(dt: number) {
+    if (this.left > CROWD) return this._stepWave(dt);
     const r = this._baseRadius;
     const since = this.phaseTime - SHUT_TIME;
+    this.wave = null;
     if (since < 0) return;
+    this._endFrom ||= this.phaseTime;
     if (this._openFor === 0 && this.hole === 0) this.events.push({ type: 'open' });
-    const ease = Math.min(1, since / OPEN_TIME);
     this._openFor += dt;
-    let width = 0;
-    if (this.left > CROWD) width = Math.min(HALF_W * 0.36, r * (3 + (this.left - CROWD) * 0.025));
-    else if (this.left > 0) width = r * (0.95 + this._openFor * (this.left > 3 ? 0.7 : 0.2));
-    this.hole += (Math.min(HALF_W * 0.6, width) * ease - this.hole) * Math.min(1, dt * 7);
-    // 위는 뒤늦게 슬금슬금: 조금 벌어지고 멈칫하기를 되풀이한다.
-    const creep = Math.max(0, Math.min(1, (since - LID_DELAY) / LID_TIME));
-    this.lid = LID * (creep - Math.sin(creep * Math.PI * 12) / (Math.PI * 12));
+    const width = this.left > 0 ? r * (0.95 + this._openFor * (this.left > 3 ? 0.7 : 0.2)) : 0;
+    this._slide(Math.min(HALF_W * 0.6, width) * Math.min(1, since / OPEN_TIME), this._creep(), dt);
+  }
+
+  // 위는 뒤늦게 슬금슬금: 조금 벌어지고 멈칫하기를 되풀이한다.
+  private _creep() {
+    const creep = Math.max(0, Math.min(1, (this.phaseTime - this._endFrom - LID_DELAY) / LID_TIME));
+    return LID * (creep - Math.sin(creep * Math.PI * 12) / (Math.PI * 12));
+  }
+
+  // 남은 구슬의 일부만 빠지면 문을 닫고, 숨을 돌린 뒤 다시 연다. 누가 있는지는 보지 않고 남은 수와 시간만 본다.
+  private _stepWave(dt: number) {
+    if (this.phaseTime < SHUT_TIME - WARN_TIME) return;
+    this.wave ??= { step: 'warn', t: 0, up: false, goal: 0 };
+    const wave = this.wave;
+    const count = this._live().length;
+    const next = (step: typeof wave.step) => Object.assign(wave, { step, t: 0 });
+    wave.t += dt;
+    if (wave.step === 'warn' && wave.t >= WARN_TIME) {
+      wave.goal = count - Math.max(1, Math.round(count / (count > 60 ? 3 : count > 25 ? 4 : 5)));
+      next('open');
+      this.events.push({ type: 'open' });
+    } else if (wave.step === 'open' && (count <= wave.goal || (wave.up && wave.t > UP_TIME))) {
+      next('calm');
+      this.events.push({ type: 'shut' });
+    } else if (wave.step === 'calm' && wave.t >= CALM_TIME) {
+      next('warn');
+      wave.up = Math.random() < UP_CHANCE;
+    }
+    const open = wave.step === 'open';
+    const wide = this._baseRadius * Math.min(3.2, 1 + wave.t * 1.2);
+    this._slide(open && !wave.up ? wide : 0, open && wave.up ? LID * Math.min(1, 0.4 + wave.t * 0.4) : 0, dt);
+  }
+
+  private _slide(hole: number, lid: number, dt: number) {
+    const slide = (from: number, to: number) => {
+      const now = from + (to - from) * Math.min(1, dt * (to < from ? 14 : 7));
+      return to === 0 && now < 0.02 ? 0 : now;
+    };
+    this.hole = slide(this.hole, hole);
+    this.lid = slide(this.lid, lid);
   }
 
   /** 구슬 하나의 움직임. 벽에 부딪히면 그 세기를 돌려준다. 앞을 내다볼 때도 이 함수를 그대로 쓴다. */
@@ -270,7 +313,7 @@ export class HoleSim extends BattleSim {
       const power = this._reflect(p, nx, ny, WALL_KICK);
       if (power > 0 && onPad(p)) {
         p.vx *= 0.5;
-        p.vy = -(PAD_BASE + into * PAD_BOOST);
+        p.vy = -((this.wave?.step === 'open' && this.wave.up ? PAD_UP : PAD_BASE) + into * PAD_BOOST);
       }
       return power;
     }

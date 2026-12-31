@@ -1,3 +1,4 @@
+import { colorOf, inkOf } from './colors';
 import { fontFamily, Skills, STUCK_DELAY, Themes } from './data/constants';
 import type { IPhysics } from './IPhysics';
 import options from './options';
@@ -56,7 +57,7 @@ export class Marble {
   // 기본 색은 그 판의 순번으로 정해지지만, 사람마다 고정된 색을 쓰려면 밖에서 덮어쓴다.
   setHue(hue: number) {
     this.hue = hue;
-    this.color = `hsl(${hue} 100% 70%)`;
+    this.color = inkOf(hue, 100, 70);
   }
 
   constructor(physics: IPhysics, order: number, max: number, name?: string, weight: number = 1) {
@@ -72,7 +73,7 @@ export class Marble {
     const line = Math.floor(order / 10);
     const lineDelta = -Math.max(0, Math.ceil(maxLine - 5));
     this.hue = (360 / max) * order;
-    this.color = `hsl(${this.hue} 100% 70%)`;
+    this.color = inkOf(this.hue, 100, 70);
     this.id = order;
 
     physics.createMarble(order, 10.25 + (order % 10) * 0.6, maxLine - line + lineDelta);
@@ -157,7 +158,7 @@ export class Marble {
   private _renderNormal(ctx: CanvasRenderingContext2D, zoom: number, outline: boolean, skin?: CanvasImageSource) {
     const hs = this.size / 2;
 
-    ctx.fillStyle = `hsl(${this.hue} 100% ${this.theme.marbleLightness + 25 * Math.min(1, this.impact / 500)}%`;
+    ctx.fillStyle = colorOf(this.hue, 100, this.theme.marbleLightness, 25 * Math.min(1, this.impact / 500));
 
     // ctx.shadowColor = this.color;
     // ctx.shadowBlur = zoom / 2;
@@ -169,6 +170,10 @@ export class Marble {
       });
     } else {
       this._drawMarbleBody(ctx, false);
+      // 바탕과 비슷한 색도 묻히지 않게 가는 테를 두른다.
+      ctx.strokeStyle = this.theme.marbleLightness > 55 ? 'rgba(255, 255, 255, 0.6)' : 'rgba(0, 0, 0, 0.45)';
+      ctx.lineWidth = 0.05;
+      ctx.stroke();
     }
 
     ctx.shadowColor = '';

@@ -917,7 +917,8 @@ div.toast {
     overflow: hidden;
   }
 
-  .seat-from-btn {
+  .seat-from-btn,
+  .match-wrap-btn {
     border: none;
     padding: 4px 8px;
     font-size: 12px;
@@ -1723,9 +1724,15 @@ canvas:nth-of-type(2) {
 
 // 게임에 따라 쓰는 설정만 보인다. 듀얼은 핀볼 전용이다.
 :root.battle .marble-only,
+:root.battle .copyright,
 :root.battle .side-tab-duel,
 :root:not(.battle) .battle-only {
   display: none !important;
+}
+
+// 경주 중에는 못 누르는 버튼이 중계 자막을 가리지 않게 숨긴다.
+:root.race .settings .actions button:disabled {
+  visibility: hidden;
 }
 
 // 첫 화면: 게임 고르기
@@ -1832,5 +1839,824 @@ canvas:nth-of-type(2) {
 
   .mode-card {
     padding: 14px 8px;
+  }
+}
+
+// ---------------------------------------------------------------- 게임별 옆 메뉴
+// 옆 메뉴가 그 게임에 있을 법한 물건이 된다. 배치는 셋이 같다: 명단과 설정을 낮게 모으고
+// 남는 높이는 모두 메모·자리·매칭에 준다. 아래 :root.battle 이 배치, 그다음 셋이 물건의 모습이다.
+.roster-faces {
+  display: none;
+}
+
+@media screen and (min-width: 751px) {
+  :root.battle {
+    --sign: 'Do Hyeon', 'Apple SD Gothic Neo', sans-serif;
+
+    &:not(.memo-collapsed) .memo {
+      border-left: 5px solid var(--edge, var(--line));
+    }
+
+    .memo {
+      --memo-bg: var(--paper);
+      --memo-btn-fg: var(--memo-fg);
+    }
+
+    // 제목과 켜진 값
+    .fold-head .memo-name,
+    #settingsDock .btn-winner.active,
+    #settingsDock input[type='number'],
+    #settingsDock input[type='checkbox']:checked::before {
+      color: var(--lit) !important; // 설정 안쪽 규칙들이 더 구체적이다
+    }
+
+    .fold-head {
+      padding: 10px 26px 4px 24px;
+      background: transparent;
+
+      &::before {
+        order: 2;
+        margin-left: auto;
+        border-left-color: var(--ink);
+      }
+
+      .memo-name {
+        font-family: var(--sign);
+        font-size: 25px;
+        font-weight: 800;
+      }
+    }
+
+    .fold-note {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .roster {
+      border-bottom: none;
+
+      .fold-body {
+        padding: 0 18px 8px;
+      }
+
+      textarea {
+        border: 2.5px solid var(--line);
+        border-radius: 2px;
+        background: var(--paper);
+      }
+
+      &.faces:not(.editing) {
+        textarea {
+          // 숨겨도 blur 정리와 저장은 그대로 돌아야 하므로 지우지 않고 감추기만 한다.
+          display: none;
+        }
+
+        .roster-faces {
+          display: grid;
+        }
+      }
+    }
+
+    .roster-faces {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 5px 1px;
+      width: 100%;
+      max-height: 156px; // 세 줄. 더 많으면 안에서 굴린다
+      overflow-y: auto;
+      padding: 4px 0;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      cursor: pointer;
+
+      > span {
+        min-width: 0;
+        text-align: center;
+      }
+
+      canvas {
+        position: static;
+        display: block;
+        width: 29px;
+        height: 29px;
+        margin: 0 auto 1px;
+      }
+
+      span span {
+        display: block;
+        overflow: hidden;
+        font-size: 11px;
+        font-weight: 800;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      &:hover span span {
+        text-decoration: underline;
+      }
+    }
+
+    .side-tabs {
+      z-index: 1;
+      align-items: flex-end;
+      gap: 3px;
+      margin: 6px 18px -2.5px;
+      border-bottom: none;
+    }
+
+    .side-tab {
+      flex: 0 0 76px;
+      padding: 5px 0 7px;
+      border: 2.5px solid var(--line);
+      background: var(--tab);
+      font-family: var(--sign);
+      font-size: 15px;
+      font-weight: 800;
+
+      &.active {
+        padding: 9px 0 11px;
+        border-bottom: none;
+        background: var(--paper);
+        font-size: 17px;
+      }
+    }
+
+    .side-panel {
+      position: relative;
+      margin: 0 18px;
+      border: 2.5px solid var(--line);
+      background: var(--paper);
+    }
+
+    .memo-head {
+      justify-content: flex-end;
+      padding: 10px 40px 0 12px;
+      border-bottom: none;
+
+      // 색인표에 이미 적혀 있다.
+      .memo-name {
+        display: none;
+      }
+    }
+
+    .memo-btn {
+      padding: 3px 4px;
+      background: transparent;
+      color: var(--memo-muted);
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+
+      &:hover {
+        color: var(--ink);
+      }
+    }
+
+    .memo-body {
+      padding: 6px 16px 12px;
+      font-size: 15px;
+    }
+
+    .memo-hint {
+      border-top: none;
+    }
+
+    // 설정: 상자 없이 점선과 큰 글씨로만. 메모·자리·매칭이 넓어야 하므로 세 줄 안에 모은다.
+    #settingsDock {
+      position: relative;
+      inset: auto; // 떠 있던 상자 시절의 left·bottom 을 지운다
+      margin-top: 12px;
+      border-top: none;
+
+      .settings-body {
+        padding: 0 24px 12px;
+      }
+
+      // 펼쳐 두면 값이 다 보이므로 요약 대신 제목칸을 머리글 옆에 둔다.
+      &:not(.collapsed) .fold-note {
+        visibility: hidden;
+      }
+
+      .settings-rows {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 20px;
+      }
+
+      .row:has(#in_dummies) {
+        order: -3;
+      }
+
+      .row:has(#in_winnerCount) {
+        order: -2;
+      }
+
+      .row:has(#in_winningRank) {
+        order: -1;
+        grid-column: 1 / -1;
+      }
+
+      .theme {
+        flex: 1 1 auto;
+        color: var(--ink);
+
+        &::before {
+          content: '어둡게';
+          flex: 1 1 auto;
+          font-size: 14px;
+          font-weight: 800;
+          white-space: nowrap;
+        }
+      }
+
+      #in_title {
+        position: absolute;
+        top: 10px;
+        left: 90px;
+        width: calc(100% - 150px);
+        margin: 0;
+        padding: 4px 0;
+        border-bottom: 2.5px solid var(--line);
+        background: transparent;
+        color: var(--ink);
+
+        &::placeholder {
+          color: var(--dim);
+        }
+      }
+
+      .icon {
+        display: none;
+      }
+
+      div.row,
+      .toggle-item {
+        min-height: 31px;
+        padding: 0;
+        gap: 0;
+        border: none;
+
+        // 이름과 값을 잇는 점선
+        label::after {
+          content: '';
+          flex: 1 1 auto;
+          height: 3px;
+          margin: 4px 6px 0;
+          background: radial-gradient(circle, var(--ink) 1.3px, transparent 1.6px) 0 0 / 8px 3px repeat-x;
+        }
+
+        label {
+          display: flex;
+          flex: 1 1 auto !important; // 위의 .right div.row label 이 더 구체적이다
+          align-items: center;
+          font-size: 14px;
+          font-weight: 800;
+          white-space: nowrap;
+        }
+      }
+
+      div.row .btn-group {
+        flex: 0 0 auto;
+        gap: 10px;
+
+        > * {
+          width: auto;
+          height: 30px;
+          overflow: visible;
+          border-radius: 0;
+          background: transparent;
+          font-family: var(--sign);
+          font-size: 16px;
+          font-weight: 800;
+          color: var(--dim);
+        }
+
+        > .active {
+          font-size: 19px;
+
+          &::before,
+          &::after {
+            display: none;
+          }
+        }
+
+        input[type='number'] {
+          width: 32px;
+          height: 27px;
+          border-bottom: 2.5px solid var(--line);
+          font-size: 19px;
+        }
+      }
+
+      // 당첨 순위의 숫자칸은 골랐을 때만 희게
+      #in_winningRank:not(.active) {
+        color: var(--dim) !important;
+        -webkit-text-stroke: 0;
+      }
+
+      input:disabled,
+      button:disabled {
+        opacity: 0.4;
+      }
+
+      input[type='checkbox'] {
+        appearance: none;
+        width: 32px;
+        height: 30px;
+        margin: 0;
+        padding: 0;
+        cursor: pointer;
+
+        &::before {
+          content: '끔';
+          position: static;
+          display: block;
+          width: 100%;
+          height: 30px;
+          background: transparent;
+          font-family: var(--sign);
+          font-size: 19px;
+          font-weight: 800;
+          line-height: 30px;
+          text-align: center;
+          color: var(--dim);
+        }
+
+        &:checked::before {
+          content: '켬';
+          background: transparent;
+        }
+
+        &::after {
+          display: none;
+        }
+      }
+    }
+
+    .memo-toggle {
+      border: 2.5px solid var(--line);
+      border-right: none;
+      border-radius: 3px 0 0 3px;
+      background: var(--body);
+      color: var(--ink);
+      opacity: 1;
+    }
+
+    // 위쪽 버튼줄도 같은 재료
+    .speed-control {
+      --memo-border: var(--groove);
+      padding: 4px 8px;
+      border: 3px solid var(--line);
+      border-radius: 3px;
+      background: var(--body);
+      opacity: 1;
+
+      button {
+        opacity: 1;
+        color: var(--ink);
+        font-weight: 800;
+      }
+
+      button:disabled {
+        opacity: 0.4;
+      }
+
+      .speed-btn.active {
+        border-radius: 2px;
+        background: var(--line);
+        color: var(--lit);
+      }
+
+      #btnStart {
+        border-radius: 2px;
+        background: var(--go);
+        color: var(--go-ink, #fff);
+        font-size: 14px;
+      }
+    }
+
+    button:focus-visible,
+    input:focus-visible {
+      outline: 3px solid #fff;
+      outline-offset: 2px;
+    }
+  }
+
+  // 밝기 칸이 있는 두 게임은 소리·녹화·어둡게가 한 줄에 선다.
+  :root.battle:not(.race) #settingsDock {
+    .settings-rows {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      column-gap: 14px;
+    }
+
+    .row {
+      grid-column: span 3;
+    }
+
+    .row:has(#chkSound),
+    .row-toggles,
+    .row-theme {
+      grid-column: span 2;
+    }
+  }
+
+  // 빠진 사람은 불이 꺼진다.
+  .roster-faces .out {
+    opacity: 0.45;
+
+    canvas {
+      filter: grayscale(1) brightness(0.55);
+    }
+  }
+
+  // ------------------------------ 경주: 경기장에 세운 나무 게시판
+  // 널빤지에 흰 페인트로 쓴 글씨와 꽂아 둔 종이. 색은 캐릭터 외곽선(INK)과 흙길에서 가져왔다.
+  :root.race {
+    --ink: #33262b;
+    --line: #33262b;
+    --body: #c98f4e;
+    --groove: #b67d40;
+    --lit: #fff6e2;
+    --dim: #6b4a26;
+    --paper: #fffaf0;
+    --tab: #e9d3a4;
+    --go: #e2483d;
+
+    .memo {
+      --memo-fg: var(--ink);
+      --memo-border: #d9bf90;
+      --memo-muted: #75552f;
+      --memo-accent: #b5382c;
+      --memo-btn-bg: #ecd9b0;
+      background:
+        radial-gradient(circle at 14px 14px, var(--ink) 4px, transparent 4.5px),
+        radial-gradient(circle at calc(100% - 14px) 14px, var(--ink) 4px, transparent 4.5px),
+        radial-gradient(circle at 14px calc(100% - 14px), var(--ink) 4px, transparent 4.5px),
+        radial-gradient(circle at calc(100% - 14px) calc(100% - 14px), var(--ink) 4px, transparent 4.5px),
+        repeating-linear-gradient(var(--body) 0 117px, var(--groove) 117px 120px);
+    }
+
+    .fold-head .memo-name,
+    #settingsDock .btn-winner.active,
+    #settingsDock input[type='number'],
+    #settingsDock input[type='checkbox']:checked::before {
+      -webkit-text-stroke: 4px var(--ink);
+      paint-order: stroke fill;
+    }
+
+    #settingsDock #in_winningRank:not(.active) {
+      -webkit-text-stroke: 0;
+    }
+
+    #settingsDock .row-theme {
+      display: none;
+    }
+
+    // 밝은 종이 위라 노랑·하양 이름은 먹을 섞어야 읽힌다.
+    .seat-name,
+    .match-name {
+      color: color-mix(in srgb, var(--seat-color) 50%, var(--ink));
+    }
+
+    .seat.filled {
+      border-color: color-mix(in srgb, var(--seat-color) 70%, var(--ink));
+    }
+
+    .seat.fixed .seat-name {
+      color: var(--ink);
+    }
+
+    .side-panel {
+      // 밑에 깔린 종이
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 6px -4px -4px 0;
+        z-index: -1;
+        border: 2.5px solid var(--ink);
+        background: #e9d3a4;
+        transform: rotate(1.2deg);
+      }
+
+      // 압정
+      &::after {
+        content: '';
+        position: absolute;
+        top: -9px;
+        right: 16px;
+        width: 15px;
+        height: 15px;
+        border: 2.5px solid var(--ink);
+        border-radius: 50%;
+        background: #e2483d;
+      }
+    }
+  }
+
+  // ------------------------------ 팽이: 경기장 위에 매달린 전광판
+  // 파랗게 칠한 철판에 흰 줄을 두르고, 검은 창에 전구 글씨가 들어온다.
+  :root.spin {
+    --ink: #f3f0e4;
+    --line: #0a0e1b;
+    --body: #27406f;
+    --groove: #48639a;
+    --lit: #ffb833;
+    --dim: #9fb0d4;
+    --paper: #0a0e1b;
+    --tab: #1b2d52;
+    --go: #ffb833;
+    --go-ink: #0a0e1b;
+    // 글씨 위에 덮는 촘촘한 검은 그물. 글씨가 전구 알갱이로 보인다.
+    --bulbs: radial-gradient(circle, transparent 1.3px, var(--line) 1.9px) 0 0 / 3px 3px;
+
+    .memo {
+      --memo-fg: #f3f0e4;
+      --memo-border: #33415f;
+      --memo-muted: #a3aec8;
+      --memo-accent: #ffb833;
+      --memo-btn-bg: #2a3857;
+      padding: 16px 0 12px;
+      // 위쪽 16px 은 천장에서 내려온 쇠줄
+      background:
+        linear-gradient(#8d97ad, #8d97ad) 58px 0 / 4px 16px no-repeat,
+        linear-gradient(#8d97ad, #8d97ad) calc(100% - 58px) 0 / 4px 16px no-repeat,
+        linear-gradient(var(--line), var(--line)) 0 0 / 100% 16px no-repeat,
+        var(--body);
+
+      // 철판에 두른 흰 줄
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 22px 6px 6px;
+        border: 2px solid var(--ink);
+        pointer-events: none;
+      }
+    }
+
+    .seat-pin {
+      color: var(--line);
+    }
+
+    .fold-head {
+      padding: 14px 26px 6px 18px;
+
+      .memo-name {
+        position: relative;
+        padding: 0 8px;
+        background: var(--line);
+        font-size: 25px;
+
+        &::after {
+          content: '';
+          position: absolute;
+          inset: 0;
+          background: var(--bulbs);
+        }
+      }
+    }
+
+    .roster-faces {
+      padding: 7px 4px 5px;
+      background: var(--line);
+    }
+
+    .side-tab {
+      border-color: var(--line);
+
+      &.active {
+        color: var(--lit);
+      }
+    }
+
+    #settingsDock {
+      #in_title {
+        top: 14px;
+        left: 94px;
+        width: calc(100% - 154px);
+        border-bottom-color: var(--ink);
+      }
+
+      .btn-group {
+        padding: 0 5px;
+        background: var(--line);
+
+        > * {
+          height: 26px !important;
+        }
+
+        input[type='number'] {
+          border-bottom: none;
+        }
+      }
+
+      input[type='checkbox']::before {
+        height: 24px;
+        margin-top: 3px;
+        border-radius: 0;
+        background: var(--line) !important;
+        font-size: 17px;
+        line-height: 24px;
+      }
+    }
+  }
+
+  // ------------------------------ 구슬치기: 오락실 기계 앞판
+  // 위는 불 켜진 간판(명단), 가운데는 화면(메모·자리·매칭), 아래는 조작판(설정).
+  :root.hole {
+    --ink: #ffffff;
+    --line: #11131f;
+    --edge: #ff9f1c;
+    --body: #2f55b0;
+    --groove: #5577cc;
+    --lit: #ffd84d;
+    --dim: #c3d1f5;
+    --paper: #0f1a3c;
+    --tab: transparent;
+    --go: #e0342b;
+
+    .memo {
+      --memo-fg: #eef3ff;
+      --memo-border: #35457a;
+      --memo-muted: #a9b8e2;
+      --memo-accent: #ffd84d;
+      --memo-btn-bg: #2b3c73;
+      background: var(--body);
+    }
+
+    .seat-pin {
+      color: var(--line);
+    }
+
+    // 간판
+    .roster {
+      --ink: #11131f;
+      padding-bottom: 14px;
+      // 아랫단에는 간판을 비추는 전구가 줄지어 있다.
+      background:
+        radial-gradient(circle, #fff3b8 3px, #ff9f1c 3.5px, transparent 4px) 50% 100% / 15px 14px repeat-x,
+        linear-gradient(var(--line), var(--line)) 0 100% / 100% 14px no-repeat,
+        linear-gradient(#ffd23f, #ffe68a 45%, #ffd23f);
+
+      .fold-head .memo-name {
+        color: #d3271f !important;
+      }
+
+      textarea {
+        color: var(--memo-fg);
+      }
+    }
+
+    // 화면 테두리에 박힌 동그란 버튼 셋
+    .side-tabs {
+      gap: 0;
+      margin: 0;
+      padding: 7px 14px 5px;
+      background: var(--line);
+    }
+
+    .side-tab {
+      --cap: #e0342b;
+      flex: 1 1 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 3px 0;
+      border: none;
+      background: transparent;
+      color: #a9b3cf;
+      font-size: 16px;
+
+      &[data-tab='seat'] {
+        --cap: #ffd23f;
+      }
+
+      &[data-tab='match'] {
+        --cap: #3fb6ff;
+      }
+
+      &::before {
+        content: '';
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--cap) 45%, var(--line));
+        box-shadow: 0 3px 0 color-mix(in srgb, var(--cap) 25%, var(--line));
+        transform: translateY(-2px);
+      }
+
+      // 눌려 들어가며 불이 켜진다.
+      &.active {
+        padding: 3px 0;
+        background: transparent;
+        color: #fff;
+
+        &::before {
+          background: var(--cap);
+          box-shadow: 0 0 0 3px #fff;
+          transform: translateY(0) scale(0.85);
+        }
+      }
+    }
+
+    .side-panel {
+      isolation: isolate;
+      margin: 0;
+      padding: 2px 14px 12px;
+      border: none;
+      background: var(--line);
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0 12px 12px;
+        z-index: -1;
+        border-radius: 14px;
+        background:
+          repeating-linear-gradient(transparent 0 2px, rgb(0 0 0 / 0.16) 2px 3px),
+          var(--paper);
+      }
+    }
+
+    .memo-head {
+      padding-right: 14px;
+    }
+
+    #settingsDock {
+      margin-top: 0;
+
+      label::after {
+        display: none;
+      }
+
+      input[type='number'] {
+        border-bottom: none !important;
+        background: var(--line) !important;
+      }
+
+      // 고르는 버튼 앞에 불
+      .btn-winner {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 16px !important;
+
+        &::before {
+          content: '' !important;
+          position: static !important;
+          display: block !important;
+          width: 14px;
+          height: 14px;
+          border: 2px solid var(--line);
+          border-radius: 50%;
+          background: #1d3777;
+          mask: none;
+          transform: none;
+        }
+
+        &.active::before {
+          background: var(--lit);
+        }
+      }
+
+      // 스위치는 옆으로 젖히는 막대 손잡이
+      input[type='checkbox'] {
+        position: relative;
+        width: 36px;
+
+        &::before {
+          content: '';
+          width: 36px;
+          height: 12px;
+          margin-top: 9px;
+          border-radius: 6px;
+          background: var(--line) !important;
+        }
+
+        &::after {
+          content: '';
+          display: block;
+          position: absolute;
+          top: 5px;
+          left: 0;
+          width: 20px;
+          height: 20px;
+          border: 2px solid var(--line);
+          border-radius: 50%;
+          background: #8f9ab8;
+          transition: transform 0.12s;
+        }
+
+        &:checked::before {
+          content: '';
+        }
+
+        &:checked::after {
+          background: #ff4a3d;
+          transform: translateX(16px);
+        }
+      }
+    }
   }
 }

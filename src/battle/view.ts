@@ -1,5 +1,7 @@
+import { colorOf, inkOf } from '../colors';
 import { fontFamily } from '../data/constants';
 import type { ColorTheme } from '../types/ColorTheme';
+import { canvasOf } from './raceArt';
 import type { BattleSfx } from './sfx';
 import { type BattleEvent, type BattleSim, BLAST_RADIUS, CAST_TIME, LIP_TIP, type Skill, type Top } from './sim';
 
@@ -44,7 +46,7 @@ export function josa(word: string, withFinal: string, without: string) {
   return word + (code >= 0 && code < 11172 && code % 28 > 0 ? withFinal : without);
 }
 
-export const hueOf = (top: Top) => (top.dummy ? '#8b8f9a' : `hsl(${top.hue} 85% 58%)`);
+export const hueOf = (top: Top) => (top.dummy ? '#8b8f9a' : colorOf(top.hue, 85, 58));
 
 // turn 은 화살표가 향하는 쪽. 옆으로 밀려나면 0, 위로 날아가면 -90도, 아래로 빠지면 90도.
 type Kill = { top: Top; by: Top | null; thing: string; turn: number; won: boolean; age: number };
@@ -783,6 +785,17 @@ export class BattleView {
     });
   }
 
+  /** 옆 메뉴 명단에 붙일 얼굴 */
+  faces() {
+    return this._sim.tops
+      .filter((top) => !top.dummy)
+      .map((top) => {
+        const [canvas, ctx] = canvasOf(72, 72);
+        this._drawFace(ctx, { name: top.name }, 36, 36, 32, hueOf(top));
+        return { name: top.name, canvas };
+      });
+  }
+
   protected _drawFace(
     ctx: CanvasRenderingContext2D,
     who: { name: string; dummy?: boolean; state?: string },
@@ -1046,7 +1059,7 @@ export class BattleView {
               ? '#8b8f9a'
               : top.state === 'edge'
                 ? '#ff6b6b'
-                : `hsl(${top.hue} 85% ${dark ? 68 : 38}%)`;
+                : inkOf(top.hue, 85, dark ? 68 : 38);
         ctx.fillText(
           top.name + (fate ? `  ${fate}` : '') + (top.kos > 0 ? `  ${this._credit} ${top.kos}` : ''),
           10 * ui,
@@ -1138,7 +1151,7 @@ export class BattleView {
         x += killerFace;
       }
       if (killer) {
-        ctx.fillStyle = kill.by && !kill.by.dummy ? `hsl(${kill.by.hue} 90% 72%)` : '#c9ccd4';
+        ctx.fillStyle = kill.by && !kill.by.dummy ? inkOf(kill.by.hue, 90, 72) : '#c9ccd4';
         ctx.fillText(killer, x, mid);
         x += killerWidth - killerFace;
       }
@@ -1212,7 +1225,7 @@ export class BattleView {
       const x = width / 2 + ((i % cols) - (inLine - 1) / 2) * cell;
       const y = top + line * cell * 1.35 + cell * 0.5;
       const r = cell * 0.36 * (0.7 + 0.3 * show);
-      this._drawFace(ctx, winner, x, y, r, `hsl(${winner.hue} 85% 58%)`);
+      this._drawFace(ctx, winner, x, y, r, colorOf(winner.hue, 85, 58));
       ctx.textAlign = 'center';
       this._label(ctx, `${winner.rank}위 ${winner.name}`, x, y + cell * 0.54, cell * 0.14, ink, outline);
     });

@@ -2,6 +2,7 @@ import { initialZoom } from './data/constants';
 
 // 미니맵 배율. 4 였을 때 화면 왼쪽을 너무 차지해 커서가 자꾸 걸렸다.
 const MINIMAP_SCALE = 2;
+
 import type { RenderParameters } from './rouletteRenderer';
 import type { ColorTheme } from './types/ColorTheme';
 import type { MapEntityState } from './types/MapEntity.type';

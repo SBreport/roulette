@@ -1,5 +1,6 @@
 import { type AdOverlayMode, type AdOverlayState, type AdRect, drawAdOverlay } from './adRenderer';
 import type { Camera } from './camera';
+import { colorOf, inkOf } from './colors';
 import { canvasHeight, canvasWidth, fontFamily, initialZoom, Themes, winnerAreaHeight } from './data/constants';
 import type { StageDef } from './data/maps';
 import type { GameObject } from './gameObject';
@@ -401,7 +402,7 @@ export class RouletteRenderer {
     } else {
       this.ctx.beginPath();
       this.ctx.arc(marbleCenterX, marbleCenterY, marbleSize / 2, 0, Math.PI * 2);
-      this.ctx.fillStyle = `hsl(${winner.hue} 100% ${theme.marbleLightness})`;
+      this.ctx.fillStyle = colorOf(winner.hue, 100, theme.marbleLightness);
       this.ctx.fill();
     }
 
@@ -418,7 +419,7 @@ export class RouletteRenderer {
 
     this.ctx.fillText('Winner', textRightX, this._sceneCanvas.height - 120 + WINNER_TEXT_OFFSET);
     this.ctx.font = `bold 72px ${fontFamily}`;
-    this.ctx.fillStyle = `hsl(${winner.hue} 100% ${theme.marbleLightness})`;
+    this.ctx.fillStyle = inkOf(winner.hue, 100, theme.marbleLightness);
     if (theme.winnerOutline) {
       this.ctx.strokeText(winner.name, textRightX, this._sceneCanvas.height - 55 + WINNER_TEXT_OFFSET);
     }
@@ -465,7 +466,7 @@ export class RouletteRenderer {
       const dotRadius = fontSize * 0.32;
       ctx.beginPath();
       ctx.arc(x + dotRadius, centerY, dotRadius, 0, Math.PI * 2);
-      ctx.fillStyle = `hsl(${marble.hue} 100% ${theme.marbleLightness}%)`;
+      ctx.fillStyle = colorOf(marble.hue, 100, theme.marbleLightness);
       ctx.fill();
       const text = `#${firstRank + i}  ${marble.name}`;
       const baseline = centerY + fontSize * 0.35;
@@ -510,7 +511,7 @@ export class RouletteRenderer {
 
       this.ctx.beginPath();
       this.ctx.arc(dotX, centerY, dotRadius, 0, Math.PI * 2);
-      this.ctx.fillStyle = `hsl(${marble.hue} 100% ${theme.marbleLightness}%)`;
+      this.ctx.fillStyle = colorOf(marble.hue, 100, theme.marbleLightness);
       this.ctx.fill();
 
       const text = `#${firstRank + i}  ${marble.name}`;

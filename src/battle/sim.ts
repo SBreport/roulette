@@ -75,7 +75,7 @@ export type BattleEvent =
   | { type: 'count'; n: number }
   | { type: 'first'; x: number; y: number }
   | { type: 'hit'; x: number; y: number; power: number; from?: Top; to?: Top }
-  | { type: 'chime' | 'lift' | 'open' } // 구슬치기에서만
+  | { type: 'chime' | 'lift' | 'open' | 'shut' } // 구슬치기에서만
   | { type: 'wall' | 'launch'; x: number; y: number; power: number } // 구슬치기에서만
   | { type: 'skill'; top: Top }
   | { type: 'danger'; top: Top }

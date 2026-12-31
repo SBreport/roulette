@@ -1,5 +1,7 @@
 import { HoleSim } from './battle/hole';
 import { HoleView } from './battle/holeView';
+import { RaceSim } from './battle/race';
+import { RaceView } from './battle/raceView';
 import { BattleSfx } from './battle/sfx';
 import { BattleSim } from './battle/sim';
 import { BattleView, type BattleWinner } from './battle/view';
@@ -24,6 +26,24 @@ import type { UIObject } from './UIObject';
 import { bound } from './utils/bound.decorator';
 import { parseName, shuffle } from './utils/utils';
 import { VideoRecorder } from './utils/videoRecorder';
+
+type Game = 'marble' | 'battle' | 'hole' | 'race';
+
+// 핀볼이 아닌 게임의 진행과 화면. 사건 종류는 게임마다 다르고, 여기서는 순위(out)와 끝(done)만 본다.
+type BattleStage = {
+  tops: { id: number; dummy: boolean; state: string }[];
+  events: any[];
+  step(realDt: number): void;
+  /** 앞 above 명은 당첨이 아니고, last 위까지 가려지면 끝난다. */
+  start(above: number, last: number): void;
+};
+type BattleScreen = {
+  handle(event: any): void;
+  update(dt: number): void;
+  setPrize(first: number, last: number): void;
+  render: BattleView['render'];
+  faces: BattleView['faces'];
+};
 
 export class Roulette extends EventTarget {
   private _marbles: Marble[] = [];
@@ -62,12 +82,12 @@ export class Roulette extends EventTarget {
 
   private _uiObjects: UIObject[] = [];
 
-  // 팽이 배틀(battle)과 구슬치기(hole). 이름·색·가중치·당첨 규칙·배속·결과 이벤트는 구슬과 같이 쓰고, 한 판의 진행과
+  // 팽이 배틀(battle), 구슬치기(hole), 경주(race). 이름·색·가중치·당첨 규칙·배속·결과 이벤트는 구슬과 같이 쓰고, 한 판의 진행과
   // 화면만 바꿔 끼운다. 배틀일 때 _marbles 는 화면에 나오지 않고 참가자 명단 역할만 한다.
-  private _game: 'marble' | 'battle' | 'hole' = 'marble';
+  private _game: Game = 'marble';
   private _dummies = 0;
-  private _battle: BattleSim | null = null;
-  private _battleView: BattleView | null = null;
+  private _battle: BattleStage | null = null;
+  private _battleView: BattleScreen | null = null;
   private _battleRanks: Marble[] = [];
   private _battleWinners: BattleWinner[] = [];
   private _sfx = new BattleSfx();
@@ -446,8 +466,13 @@ export class Roulette extends EventTarget {
     return this._game;
   }
 
+  /** 옆 메뉴 명단에 붙일 얼굴들. 구슬 추첨에서는 비어 있다. */
+  public getFaces() {
+    return this._battleView?.faces() ?? [];
+  }
+
   /** 다음 setMarbles 부터 적용된다. dummies 는 순위에 들지 않는 방해꾼(꽝) 수. */
-  public setGame(game: 'marble' | 'battle' | 'hole', dummies = 0) {
+  public setGame(game: Game, dummies = 0) {
     this._game = game;
     this._dummies = Math.max(0, Math.min(30, Math.floor(dummies) || 0));
   }
@@ -486,7 +511,7 @@ export class Roulette extends EventTarget {
       // 당첨 구간의 맨 앞 순위까지만 가려지면 된다. 1등이 들어가면 한 명 남을 때까지.
       const last = this._winnerRank + 1;
       const above = last - this._winnerCount;
-      this._battle.start(above);
+      this._battle.start(above, last);
       this._battleView?.setPrize(above + 1, last);
       return;
     }
@@ -645,9 +670,14 @@ export class Roulette extends EventTarget {
         const sim = new HoleSim(this._marbles, dummies);
         this._battle = sim;
         this._battleView = new HoleView(sim, this._sfx, image);
+      } else if (this._game === 'race') {
+        const sim = new RaceSim(this._marbles, dummies);
+        this._battle = sim;
+        this._battleView = new RaceView(sim, this._sfx, image);
       } else {
-        this._battle = new BattleSim(this._marbles, dummies);
-        this._battleView = new BattleView(this._battle, this._sfx, image);
+        const sim = new BattleSim(this._marbles, dummies);
+        this._battle = sim;
+        this._battleView = new BattleView(sim, this._sfx, image);
       }
       return;
     }

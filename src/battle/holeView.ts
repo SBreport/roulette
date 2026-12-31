@@ -1,6 +1,6 @@
 import { fontFamily } from '../data/constants';
 import type { ColorTheme } from '../types/ColorTheme';
-import { CAP_Y, HALF_H, HALF_W, type HoleSim, PAD } from './hole';
+import { CALM_TIME, CAP_Y, HALF_H, HALF_W, type HoleSim, PAD, WARN_TIME } from './hole';
 import type { BattleSfx } from './sfx';
 import type { BattleEvent, Top } from './sim';
 import { BattleView, type BattleWinner, GOLD, hueOf, josa, RED } from './view';
@@ -21,6 +21,7 @@ export class HoleView extends BattleView {
   private _rattleLeft = 0;
   private _tick = 0;
   private _opening = 0; // 아래 구멍이 열리는 모습을 비추는 남은 시간
+  private _blink = 0; // 문이 열리기 전 불빛이 오간 횟수
   private _flown: { top: Top; age: number; stamp: boolean; rim?: number }[] = [];
   private _savedAt = new Map<Top, number>();
 
@@ -60,10 +61,11 @@ export class HoleView extends BattleView {
     }
     if (event.type === 'lift') return this._sfx.lift();
     if (event.type === 'open') {
-      this._opening = OPENING_TIME;
+      if (!this._hole.wave) this._opening = OPENING_TIME;
       this._sfx.rumble();
       return;
     }
+    if (event.type === 'shut') return this._sfx.shut();
     if (event.type === 'first') {
       this._sfx.bang();
       this._sfx.boom();
@@ -127,12 +129,29 @@ export class HoleView extends BattleView {
         }
       }
     }
+    const wave = sim.wave;
+    if (wave?.step === 'warn' && !sim.done) {
+      const blink = this._blinks(wave.t);
+      if (blink !== this._blink) this._sfx.blink(wave.t / WARN_TIME);
+      this._blink = blink;
+      this._heartLeft -= dt;
+      if (this._heartLeft <= 0) {
+        this._sfx.heart();
+        this._heartLeft = 0.45;
+      }
+    }
+    if (wave?.step === 'open' && wave.t < 0.5) this._rumble = 0.4;
     this._opening = Math.max(0, this._opening - dt);
     if (this._opening > 0) this._rumble = 0.55;
     this._flown.forEach((flown) => (flown.age += dt));
     this._flown = this._flown.filter((flown) => flown.age < FLY_TIME);
     this._glows.forEach((glow) => (glow.life -= dt * 3.5));
     this._glows = this._glows.filter((glow) => glow.life > 0);
+  }
+
+  /** 불빛이 몇 번 오갔나. 갈수록 빨라진다. */
+  private _blinks(t: number) {
+    return Math.floor(9 * Math.min(1, t / WARN_TIME) ** 1.6);
   }
 
   protected _aim(focus: Top | null) {
@@ -142,6 +161,10 @@ export class HoleView extends BattleView {
       if (this._hole.finding) return { view: HALF_H * 1.07, x: 0, y: 0, speed: 0.5 };
       return { view: HALF_H * 1.24, x: 0, y: 0, speed: 5 };
     }
+    // 문이 열린 쪽으로 슬쩍 다가간다. 전체가 어떻게 되는지는 계속 보이게 조금만.
+    const wave = this._hole.wave;
+    if (!focus && wave?.step === 'open')
+      return { view: HALF_H * 0.86, x: 0, y: HALF_H * (wave.up ? -0.32 : 0.32), speed: 4 };
     if (!focus) return { view: HALF_H * 1.16, x: 0, y: 0 };
     if (focus.y < 0) return { view: HALF_H * 0.75, x: 0, y: -HALF_H * 0.55 };
     return { view: Math.max(4, focus.r * 4.2), x: focus.x * 0.4, y: HALF_H * 0.97 };
@@ -187,7 +210,10 @@ export class HoleView extends BattleView {
       ctx.font = `900 ${scale * 15}px ${fontFamily}`;
       ctx.fillText(String(this._tick), px(0), py(0.5));
     } else if (!sim.done && (!sim.running || sim.phase === 'clash')) {
-      this._drawTally(ctx, px(0), py(-0.6), scale * 8, 1, dark, sim.running ? 0.1 : 0.22);
+      // 문이 닫힌 동안에는 몇이 남았는지 또렷이 보여 준다.
+      const rest = sim.wave?.step === 'calm' ? Math.sin((Math.PI * sim.wave.t) / CALM_TIME) : 0;
+      const pop = 1 + rest * 0.25;
+      this._drawTally(ctx, px(0), py(-0.6), scale * 8 * pop, 1, dark, sim.running ? 0.1 + rest * 0.35 : 0.22);
     }
 
     if (this._dim > 0.02) this._drawSpotlight(ctx, width, height, px(this._camX), py(this._camY), scale);
@@ -208,7 +234,7 @@ export class HoleView extends BattleView {
     shown.forEach((top) => this._drawMarble(ctx, top, px, py, scale));
     const crowded = sim.alive > NAMES_MAX && !sim.finding;
     shown.forEach((top) => {
-      if (top.state === 'out' || (crowded && Math.hypot(top.x, top.y - HALF_H) > 4)) return;
+      if (top.state === 'out' || (crowded && Math.hypot(top.x, top.y - (sim.wave?.up ? -HALF_H : HALF_H)) > 4)) return;
       this._drawName(ctx, top, px(top.x), py(top.y) + top.r * scale * 0.55, scale, ui, dark);
     });
 
@@ -282,6 +308,11 @@ export class HoleView extends BattleView {
     };
     if (gap > 0.01) light(cy + HALF_H * scale, (sim.hole + 1.8) * scale, sim.open ? '255, 60, 60' : '255, 176, 32');
     if (lid > 0.01) light(cy - HALF_H * scale, sim.lid * scale, '90, 200, 255');
+
+    if (sim.wave?.step === 'warn' && !sim.done) {
+      if (this._blinks(sim.wave.t) % 2) light(cy - HALF_H * scale, 4 * scale, '90, 200, 255');
+      else light(cy + HALF_H * scale, 4 * scale, '255, 60, 60');
+    }
 
     ctx.lineCap = 'butt';
     ctx.lineWidth = wall;
