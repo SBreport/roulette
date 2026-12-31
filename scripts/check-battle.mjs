@@ -19,16 +19,16 @@ function play(Sim, total, dummies, endAlive) {
   let burst = 0;
   let lastOut = -9;
   while (!sim.done) {
-    sim.step(0.01);
-    stat.seconds += 0.01;
+    sim.step(DT);
+    stat.seconds += DT;
     assert(stat.seconds < 200, `끝나지 않음: ${total}명/방해 ${dummies}/남길 ${endAlive}, 반지름 ${sim.radius}`);
     const late = sim.phase === 'clash' && sim.left <= 3;
-    if (sim.focus) stat.zoomTime += 0.01;
+    if (sim.focus) stat.zoomTime += DT;
     if (late) {
       const edge = sim.tops.filter((top) => !top.dummy && top.state !== 'out' && (sim.hole === undefined ? Math.hypot(top.x, top.y) > sim.radius * 0.8 : Math.hypot(top.x, top.y - sim.mouthY) < 4)).length;
-      stat.late += 0.01;
-      if (edge > 0) stat.lateEdge += 0.01;
-      if (edge > 1) stat.lateEdge2 += 0.01;
+      stat.late += DT;
+      if (edge > 0) stat.lateEdge += DT;
+      if (edge > 1) stat.lateEdge2 += DT;
     }
     for (const event of sim.events.splice(0)) {
       if (event.type === 'danger') {
@@ -61,6 +61,7 @@ function play(Sim, total, dummies, endAlive) {
 }
 
 const pct = (list, p) => list.sort((a, b) => a - b)[Math.floor((list.length - 1) * p)].toFixed(0);
+const DT = 1 / 120; // 앱이 60·120Hz 화면에서 실제로 나아가는 간격
 const games = Number(process.argv[2] ?? 600);
 const TOP = [
   [10, 0, 1, '10명 1등'],

@@ -2,27 +2,24 @@ import { pad } from './utils';
 
 export class VideoRecorder {
   private targetCanvas: HTMLCanvasElement;
-  private mediaRecorder: MediaRecorder;
-  private videoStream: MediaStream;
+  private mediaRecorder: MediaRecorder | null = null;
 
   private chunks: Blob[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.targetCanvas = canvas;
-    this.videoStream = this.targetCanvas.captureStream();
-    this.mediaRecorder = new MediaRecorder(this.videoStream, {
-      videoBitsPerSecond: 6000000,
-    });
   }
 
   public get isRecording() {
-    return this.mediaRecorder.state === 'recording';
+    return this.mediaRecorder?.state === 'recording';
   }
 
   public async start() {
     if (this.isRecording) return;
     return new Promise<void>((rs) => {
       this.chunks = [];
+      // 화면 복사는 녹화할 때만 켠다. 늘 켜 두면 크롬이 녹화하지 않는 동안에도 프레임마다 복사한다.
+      this.mediaRecorder ??= new MediaRecorder(this.targetCanvas.captureStream(), { videoBitsPerSecond: 6000000 });
       this.mediaRecorder.ondataavailable = (e: BlobEvent) => {
         this.chunks.push(e.data);
       };
@@ -46,8 +43,6 @@ export class VideoRecorder {
   }
 
   public stop() {
-    if (this.mediaRecorder.state === 'recording') {
-      this.mediaRecorder.stop();
-    }
+    if (this.isRecording) this.mediaRecorder?.stop();
   }
 }

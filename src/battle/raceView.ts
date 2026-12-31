@@ -1023,6 +1023,8 @@ export class RaceView {
     const [lead] = sim.order;
     if (lead) {
       const hop = Math.min(1, dt * 12);
+      // 함께 달려야 뒤로 처져 뒷사람 얼굴을 가리지 않는다.
+      this._crown.x += lead.vx * dt;
       this._crown.x += (lead.x - this._crown.x) * (sim.time < 0 ? 1 : hop);
       this._crown.y += (lead.y - lead.z - this._crown.y) * hop;
     }
@@ -1118,6 +1120,8 @@ export class RaceView {
   private _drawSigns(ctx: Ctx, px: (x: number) => number, py: (y: number) => number, scale: number) {
     const goal = Math.round(this._sim.goal);
     const write = (text: string, x: number, y: number, size: number, color: string) => {
+      // 팻말은 1000칸마다 있어 대개 화면 밖이다. 기운 길까지 넉넉히 보고 건너뛴다.
+      if (Math.abs(px(x) / ctx.canvas.width - 0.5) > 1.5) return;
       ctx.font = `bold ${size * scale}px ${fontFamily}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -2079,10 +2083,11 @@ export class RaceView {
   }
 
   private _drawCrown(ctx: Ctx) {
-    const x = this._crown.x;
+    // 1위 앞은 늘 비어 있으므로 머리 오른쪽에 둔다.
     const [lead] = this._sim.order;
+    const x = this._crown.x + (lead?.mood?.kind === 'giant' ? 38 : 20);
     const ride = lead ? this._lift(lead) + (lead.mood?.kind === 'giant' ? 24 : 0) : 0;
-    const y = ROAD + this._crown.y - 37 - ride - this._crown.pop * 8 + Math.sin(this._clock * 6);
+    const y = ROAD + this._crown.y - 29 - ride - this._crown.pop * 8 + Math.sin(this._clock * 6);
     const crown = [
       x - 6.5,
       y + 7,
@@ -2449,9 +2454,7 @@ export class RaceView {
       const up = now < from;
       const pop = size * 1.7 * (1 + Math.max(0, 0.95 - age) * 2);
       const text = `${up ? '▲' : '▼'}${Math.abs(now - from)}`;
-      // 1위는 왕관 위에 띄운다.
-      const over = top === sim.order[sim.finished] ? 54 : 36;
-      this._name(ctx, text, px(top.x), py(top.y - top.z - this._lift(top) - over), pop, up ? '#7dff8a' : '#ff7b7b');
+      this._name(ctx, text, px(top.x), py(top.y - top.z - this._lift(top) - 36), pop, up ? '#7dff8a' : '#ff7b7b');
     });
   }
 

@@ -82,8 +82,8 @@ function limb(ctx: Ctx, points: number[], color: string, width = 3.4) {
   line(ctx, points, width, color);
 }
 
-/** 표정. 미소, 화남, 아픔, 겁먹음, 신남, 지침, 엉엉 욺, 새빨개짐 */
-export type Face = 'smile' | 'angry' | 'hurt' | 'scared' | 'joy' | 'worn' | 'cry' | 'blush';
+/** 표정. 미소, 화남, 아픔, 겁먹음, 신남, 지침, 엉엉 욺, 새빨개짐, 얄미움 */
+export type Face = 'smile' | 'angry' | 'hurt' | 'scared' | 'joy' | 'worn' | 'cry' | 'blush' | 'smug';
 
 /** 두 눈에서 흐르는 눈물 줄기 */
 function drawTears(ctx: Ctx, x: number, eye: number, r: number) {
@@ -144,7 +144,12 @@ function drawSign(ctx: Ctx, x: number, y: number, r: number, face: Face) {
       mark([sx, sy - size, sx, sy + size], 0.09, '#fff27a');
     }
   } else if (face === 'cry') drawTears(ctx, x, y, r);
-  else if (face === 'blush') drawFlush(ctx, x, y, r * 0.8);
+  else if (face === 'smug') {
+    // 흥얼거리는 음표
+    mark([0.98, -0.5, 0.98, -1.12, 1.26, -0.98], 0.11, '#fff27a');
+    oval(ctx, x + r * 0.88, y - r * 0.48, r * 0.18, r * 0.14, INK);
+    oval(ctx, x + r * 0.88, y - r * 0.48, r * 0.12, r * 0.09, '#fff27a');
+  } else if (face === 'blush') drawFlush(ctx, x, y, r * 0.8);
   else if (face !== 'smile') {
     // 식은땀. 겁먹으면 두 방울
     for (const sx of face === 'scared' ? [0.72, -0.72] : [0.72]) {
@@ -168,7 +173,18 @@ function drawFeatures(ctx: Ctx, x: number, eye: number, r: number, face: Face) {
     else if (face === 'joy') line(ctx, at(ex - 0.14, 0.05, ex, -0.11, ex + 0.14, 0.05), r * 0.1, INK);
     else if (face === 'cry') line(ctx, at(ex - 0.15, -0.02, ex, 0.09, ex + 0.15, -0.02), r * 0.1, INK);
     else if (face === 'worn') line(ctx, at(ex - 0.14, 0, ex + 0.14, 0), r * 0.1, INK);
-    else if (face === 'scared') {
+    else if (face === 'smug') {
+      // 반쯤 감은 눈. 눈동자는 옆으로 흘긴다.
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.arc(x + ex * r, eye - r * 0.02, r * 0.15, 0, Math.PI);
+      ctx.fill();
+      line(ctx, at(ex - 0.19, -0.02, ex + 0.19, -0.02), r * 0.09, INK);
+      oval(ctx, x + (ex + 0.07) * r, eye + r * 0.04, r * 0.035, r * 0.035, '#ffffff');
+      // 한쪽 눈썹만 치켜뜬다.
+      if (side > 0) line(ctx, at(ex - 0.15, -0.29, ex + 0.02, -0.44, ex + 0.18, -0.36), r * 0.09, INK);
+      else line(ctx, at(ex - 0.16, -0.19, ex + 0.15, -0.17), r * 0.09, INK);
+    } else if (face === 'scared') {
       oval(ctx, x + ex * r, eye - r * 0.04, r * 0.22, r * 0.26, INK);
       oval(ctx, x + ex * r, eye - r * 0.04, r * 0.16, r * 0.2, '#ffffff');
       oval(ctx, x + ex * r, eye - r * 0.02, r * 0.06, r * 0.07, INK);
@@ -188,6 +204,10 @@ function drawFeatures(ctx: Ctx, x: number, eye: number, r: number, face: Face) {
     slab(ctx, x - r * 0.25, eye + r * 0.2, r * 0.5, r * 0.25, INK, r * 0.08);
     slab(ctx, x - r * 0.19, eye + r * 0.26, r * 0.38, r * 0.13, '#ffffff', r * 0.04);
     line(ctx, at(0, 0.27, 0, 0.38), r * 0.04, INK);
+  } else if (face === 'smug') {
+    // 한쪽만 올라간 입꼬리
+    line(ctx, at(-0.19, 0.33, -0.04, 0.39, 0.12, 0.35, 0.25, 0.2), r * 0.1, INK);
+    line(ctx, at(0.2, 0.17, 0.31, 0.24), r * 0.06, INK);
   } else if (face === 'hurt') line(ctx, at(-0.2, 0.36, -0.1, 0.27, 0, 0.36, 0.1, 0.27, 0.2, 0.36), r * 0.09, INK);
   else if (face === 'scared') mouth(0.12, 0.17, 0.4);
   else if (face === 'blush') line(ctx, at(-0.2, 0.32, -0.07, 0.38, 0.07, 0.3, 0.2, 0.36), r * 0.09, INK);

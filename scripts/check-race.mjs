@@ -8,6 +8,7 @@ registerHooks({ resolve: (path, context, next) => next(/^\.\/\w+$/.test(path) ? 
 
 const { RaceSim, LENGTH } = await import('../src/battle/race.ts');
 const { SCENES, actOf } = await import('../src/battle/raceWild.ts');
+const DT = 1 / 120; // 앱이 60·120Hz 화면에서 실제로 나아가는 간격
 const games = Number(process.argv[2] ?? 300);
 
 // 사람마다 다른 색을 받고, 받은 숫자로 다시 찾은 색도 서로 다르다.
@@ -35,8 +36,8 @@ function play(total, dummies, above, last, force = null) {
   let master = null;
   let duel = false;
   while (!sim.done) {
-    sim.step(0.01);
-    seconds += 0.01;
+    sim.step(DT);
+    seconds += DT;
     assert(seconds < 200, `끝나지 않음: ${total}명/꽝 ${dummies}/${above}~${last}`);
     duel ||= sim.duel !== null;
     if (!half && sim.progress > 0.5) half = sim.order[0];

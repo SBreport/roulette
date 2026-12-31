@@ -50,7 +50,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         startServer(dist: dist, port: port)
         buildMenu()
 
-        webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let configuration = WKWebViewConfiguration()
+        allowFullRefreshRate(configuration.preferences)
+        webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         // 이걸 붙이지 않으면 웹뷰가 alert/confirm 을 조용히 무시한다.
         webView.uiDelegate = self
@@ -75,6 +77,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         case .some: runSelfTest()
         default: break
         }
+    }
+
+    // 웹뷰는 120Hz 화면에서도 60장으로 묶여 덜 부드럽다. 공개된 설정이 없어 내부 설정을 끈다.
+    // 다음 macOS 에서 이름이 바뀌면 조용히 60장으로 돌아간다.
+    private func allowFullRefreshRate(_ preferences: WKPreferences) {
+        let list = Selector(("_features"))
+        let set = Selector(("_setEnabled:forFeature:"))
+        let type: AnyObject = WKPreferences.self
+        guard type.responds(to: list), preferences.responds(to: set),
+              let features = type.perform(list)?.takeUnretainedValue() as? [NSObject],
+              let limit = features.first(where: {
+                  $0.responds(to: Selector(("key"))) && $0.value(forKey: "key") as? String == "PreferPageRenderingUpdatesNear60FPSEnabled"
+              })
+        else { return }
+        typealias SetFeature = @convention(c) (NSObject, Selector, Bool, NSObject) -> Void
+        unsafeBitCast(preferences.method(for: set), to: SetFeature.self)(preferences, set, false, limit)
     }
 
     // MARK: 웹 페이지의 alert / confirm 을 실제 시트로 띄운다.

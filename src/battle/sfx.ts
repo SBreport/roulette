@@ -5,6 +5,7 @@ export class BattleSfx {
   private _out!: AudioNode;
   private _noise!: AudioBuffer;
   private _lastHit = 0;
+  private _lastBump = 0;
   private _master!: AudioNode;
 
   /** 브라우저는 사용자가 누른 뒤에만 소리를 허락한다. 시작 버튼에서 부른다. */
@@ -275,6 +276,58 @@ export class BattleSfx {
     this._tone('sawtooth', 2600, 180, 0.16, 0.22, 0, this._master);
     this._tone('triangle', 3100, 2950, 0.9, 0.16, 0.05, this._master);
     this._tone('sine', 4650, 4500, 1.1, 0.08, 0.06, this._master);
+  }
+
+  /** 터지기 직전의 정적. 이미 울리던 것까지 끊는다. false 로 반드시 되돌린다. */
+  cut(on: boolean) {
+    if (!this._ctx) return;
+    this._master.disconnect();
+    if (!on) this._master.connect(this._ctx.destination);
+  }
+
+  /** 붙은 몸이 떡처럼 늘어난다: 쭈욱. pitch 는 1 부터 급해질수록 커진다. */
+  stretch(pitch: number, length: number) {
+    this._tone('sine', 190 * pitch, 560 * pitch, length, 0.34);
+  }
+
+  /** 늘어난 떡이 끊긴다: 뽁 */
+  pop(pitch: number) {
+    this._tone('sine', 420 * pitch, 1100 * pitch, 0.05, 0.4);
+    this._tone('sine', 1000 * pitch, 240 * pitch, 0.1, 0.3, 0.04);
+  }
+
+  /** 사람끼리 말랑하게 부딪힌다: 톡 */
+  bump() {
+    if (!this._ctx) return;
+    const now = this._ctx.currentTime;
+    if (now - this._lastBump < 0.08) return;
+    this._lastBump = now;
+    this._tone('sine', 230 + Math.random() * 60, 110, 0.06, 0.1);
+  }
+
+  /** 판 테두리가 무너진다: 우르르 */
+  shrink() {
+    this._burst(150, 0.8, 0.6, 'lowpass', 55);
+    this._tone('sine', 70, 34, 0.7, 0.5);
+  }
+
+  /** 얄밉게 버틴다: 으흥~ */
+  smug() {
+    this._tone('triangle', 390, 350, 0.16, 0.26);
+    this._tone('triangle', 490, 660, 0.34, 0.3, 0.17);
+  }
+
+  /** 심지 타는 소리. 작게 */
+  fizz() {
+    this._burst(5000 + Math.random() * 3000, 0.04, 0.05, 'highpass');
+  }
+
+  /** 폭탄은 타격음에 낮은 울림을 겹친다. */
+  blast() {
+    // 짧고 굵게. 꼬리가 길면 터지는 순간이 늘어진다.
+    this._tone('sine', 170, 30, 0.28, 1);
+    this._burst(1400, 0.24, 1, 'lowpass', 90);
+    this._tone('sine', 80, 26, 0.4, 1, 0, this._master);
   }
 
   win() {

@@ -1,3 +1,5 @@
+import { BombSim } from './battle/bomb';
+import { BombView } from './battle/bombView';
 import { HoleSim } from './battle/hole';
 import { HoleView } from './battle/holeView';
 import { RaceSim } from './battle/race';
@@ -27,7 +29,7 @@ import { bound } from './utils/bound.decorator';
 import { parseName, shuffle } from './utils/utils';
 import { VideoRecorder } from './utils/videoRecorder';
 
-type Game = 'marble' | 'battle' | 'hole' | 'race';
+type Game = 'marble' | 'battle' | 'hole' | 'race' | 'bomb';
 
 // 핀볼이 아닌 게임의 진행과 화면. 사건 종류는 게임마다 다르고, 여기서는 순위(out)와 끝(done)만 본다.
 type BattleStage = {
@@ -50,6 +52,7 @@ export class Roulette extends EventTarget {
 
   private _lastTime: number = 0;
   private _elapsed: number = 0;
+  private _gap = 0; // 고르게 편 프레임 간격(ms)
 
   private _updateInterval = 10;
   private _timeScale = 1;
@@ -82,7 +85,7 @@ export class Roulette extends EventTarget {
 
   private _uiObjects: UIObject[] = [];
 
-  // 팽이 배틀(battle), 구슬치기(hole), 경주(race). 이름·색·가중치·당첨 규칙·배속·결과 이벤트는 구슬과 같이 쓰고, 한 판의 진행과
+  // 팽이 배틀(battle), 구슬치기(hole), 경주(race), 폭탄 돌리기(bomb). 이름·색·가중치·당첨 규칙·배속·결과 이벤트는 구슬과 같이 쓰고, 한 판의 진행과
   // 화면만 바꿔 끼운다. 배틀일 때 _marbles 는 화면에 나오지 않고 참가자 명단 역할만 한다.
   private _game: Game = 'marble';
   private _dummies = 0;
@@ -142,9 +145,8 @@ export class Roulette extends EventTarget {
   }
 
   @bound
-  private _update() {
-    if (!this._lastTime) this._lastTime = Date.now();
-    const currentTime = Date.now();
+  private _update(currentTime = performance.now()) {
+    if (!this._lastTime) this._lastTime = currentTime;
 
     if (this._paused) {
       // 멈춘 동안 흐른 시간이 재개할 때 한꺼번에 밀려들지 않도록 기준을 당겨 둔다.
@@ -155,7 +157,8 @@ export class Roulette extends EventTarget {
     }
 
     const multiplier = this._speed * this.fastForwarder.speed;
-    this._elapsed += (currentTime - this._lastTime) * multiplier;
+    const gap = Math.max(0, currentTime - this._lastTime);
+    this._elapsed += gap * multiplier;
     // 프레임이 밀렸을 때 한 번에 따라잡을 시간의 상한. 예전에는 % 100 으로 나머지를 취했는데,
     // 프레임이 느린 기기에서 4배속이면 133ms 가 33ms 로 접혀 1배속보다 느려졌고, 정확히
     // 100ms 면 0 이 되어 그 프레임에는 아예 멈췄다. 배속만큼 상한을 두고 최댓값으로 자른다.
@@ -166,10 +169,14 @@ export class Roulette extends EventTarget {
     this._lastTime = currentTime;
 
     if (this._battle) {
-      while (this._elapsed >= this._updateInterval) {
-        this._stepBattle(this._updateInterval);
-        this._elapsed -= this._updateInterval;
-      }
+      // 10ms 씩 끊으면 한 프레임에 한 번이나 두 번 나아가 배경이 덜컥거린다. 흐른 시간을 남김없이 고르게 나눈다.
+      // 화면은 고르게 바뀌는데 재는 시각은 몇 ms 씩 흔들리므로 간격을 펴서 쓴다. 더한 값은 흐른 시간과 같아진다.
+      this._gap += (Math.min(100, gap) - this._gap) * 0.15;
+      this._elapsed = this._gap * multiplier;
+      const steps = Math.ceil(this._elapsed / this._updateInterval);
+      const slice = this._elapsed / steps;
+      for (let i = 0; i < steps; i++) this._stepBattle(slice);
+      this._elapsed = 0;
       this._render();
       window.requestAnimationFrame(this._update);
       return;
@@ -456,6 +463,7 @@ export class Roulette extends EventTarget {
     this._marbles = [];
     // 확대 중에 정지하면 낮춰 둔 소리가 다음 판까지 이어진다.
     this._sfx.hush(false);
+    this._sfx.cut(false);
     this._battle = null;
     this._battleView = null;
     this._battleRanks = [];
@@ -539,7 +547,7 @@ export class Roulette extends EventTarget {
   public setPaused(value: boolean) {
     if (!this._isRunning) return;
     this._paused = value;
-    this._lastTime = Date.now();
+    this._lastTime = performance.now();
     this._elapsed = 0;
   }
 
@@ -674,6 +682,10 @@ export class Roulette extends EventTarget {
         const sim = new RaceSim(this._marbles, dummies);
         this._battle = sim;
         this._battleView = new RaceView(sim, this._sfx, image);
+      } else if (this._game === 'bomb') {
+        const sim = new BombSim(this._marbles, dummies);
+        this._battle = sim;
+        this._battleView = new BombView(sim, this._sfx, image);
       } else {
         const sim = new BattleSim(this._marbles, dummies);
         this._battle = sim;

@@ -217,7 +217,7 @@ const ARTS: Record<ArtId, Art> = {
   lend: { title: '원기옥!', name: '' },
 };
 
-/** 둘을 비추고 누가 누구를 어쨌는지 말해 주는 큰 몸싸움. 경주 내내 나온다. 현실에 있을 법한 일이고, 넷에 하나는 건 사람이 도로 당한다. */
+/** 둘을 비추고 누가 누구를 어쨌는지 말해 주는 큰 몸싸움. 경주 내내 나온다. 현실에 있을 법한 일이고, 넷에 하나는 건 사람이 도로 당한다. 주먹만은 들었으면 거의 맞는다. */
 export type ClashMove = 'punch' | 'smash' | 'pull' | 'throw' | 'hug' | 'block';
 /** 이만큼 앞에 있는 사람까지만 덤빈다 */
 const REACH = 62;
@@ -1237,7 +1237,7 @@ export class RaceShow {
     now.left = 1;
     const sim = this._sim;
     const wide = top.y < DEPTH / 2 ? 1 : -1;
-    const hit = Math.random() < 0.75;
+    const hit = Math.random() < (move === 'punch' || move === 'smash' ? 0.96 : 0.75);
     sim.halt(move === 'smash' && hit ? 0.2 : 0.13);
     sim.linger(0.8);
     // 넘어진 사람 바로 뒤에서 오던 사람들

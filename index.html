@@ -186,7 +186,8 @@
     window.roulette.setGame(isDuel() ? 'marble' : gameMode, Number(document.querySelector('#in_dummies').value));
     document.documentElement.classList.toggle('battle', isBattle());
     // 옆 메뉴의 모습이 게임마다 다르다.
-    document.documentElement.classList.toggle('spin', isBattle() && gameMode === 'battle');
+    // 폭탄 돌리기는 옆 메뉴가 아직 없어 팽이 것을 빌려 쓴다.
+    document.documentElement.classList.toggle('spin', isBattle() && (gameMode === 'battle' || gameMode === 'bomb'));
     document.documentElement.classList.toggle('hole', isBattle() && gameMode === 'hole');
     document.documentElement.classList.toggle('race', isBattle() && gameMode === 'race');
     window.roulette.setMarbles(racers, hues);
@@ -292,7 +293,7 @@
   // 매칭(한 판)과 듀얼(두 판)은 짝 짓는 규칙이 같다. 구슬을 어느 판에 두느냐만 다르다.
   const isMatchMode = () => activeTab === 'match' || activeTab === 'duel';
   const isDuel = () => activeTab === 'duel';
-  // 첫 화면에서 고른 게임: marble(핀볼), battle(배틀로얄, 팽이), hole(구슬치기), race(경주). 두 판을 나란히 굴리는 듀얼은 핀볼로만 한다.
+  // 첫 화면에서 고른 게임: marble(핀볼), battle(배틀로얄, 팽이), hole(구슬치기), race(경주), bomb(폭탄 돌리기). 두 판을 나란히 굴리는 듀얼은 핀볼로만 한다.
   let gameMode = 'marble';
   const isBattle = () => gameMode !== 'marble' && !isDuel();
   const engineB = () => window.rouletteB;
@@ -1351,6 +1352,20 @@
       </svg>
       <strong>경주</strong>
       <span>무슨 일이 터질지 모르는 달리기</span>
+      <em>최대 20명 (꽝 포함)</em>
+    </button>
+    <button type="button" class="mode-card" data-mode="bomb">
+      <svg viewBox="0 0 120 80" aria-hidden="true">
+        <ellipse cx="60" cy="60" rx="52" ry="15" fill="#2a2347" stroke="#6f8fd6" stroke-width="2" />
+        <circle cx="22" cy="56" r="9" fill="#4ecb8f" /><circle cx="98" cy="56" r="9" fill="#ff6b6b" />
+        <path d="M31 46Q45 30 56 39" stroke="#ffd166" stroke-width="3" stroke-linecap="round" stroke-dasharray="3 6" />
+        <circle cx="68" cy="42" r="18" fill="#1b1626" stroke="#ff6b6b" stroke-width="2" />
+        <circle cx="61" cy="36" r="4" fill="#6b6385" />
+        <path d="M76 26q4-12 14-9" stroke="#c9ccd8" stroke-width="3" stroke-linecap="round" />
+        <path d="M92 10v12M86 16h12M88 12l8 8M96 12l-8 8" stroke="#fff3b0" stroke-width="2" stroke-linecap="round" />
+      </svg>
+      <strong>폭탄 돌리기</strong>
+      <span>터지기 전에 옆 사람에게</span>
       <em>최대 20명 (꽝 포함)</em>
     </button>
   </div>
