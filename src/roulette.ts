@@ -91,6 +91,7 @@ export class Roulette extends EventTarget {
   // 화면만 바꿔 끼운다. 배틀일 때 _marbles 는 화면에 나오지 않고 참가자 명단 역할만 한다.
   private _game: Game = 'marble';
   private _dummies = 0;
+  private _still = false;
   private _battle: BattleStage | null = null;
   private _battleView: BattleScreen | null = null;
   private _battleRanks: Marble[] = [];
@@ -481,9 +482,10 @@ export class Roulette extends EventTarget {
     return this._battleView?.faces() ?? [];
   }
 
-  /** 다음 setMarbles 부터 적용된다. dummies 는 순위에 들지 않는 방해꾼(꽝) 수. */
-  public setGame(game: Game, dummies = 0) {
+  /** 다음 setMarbles 부터 적용된다. dummies 는 순위에 들지 않는 방해꾼(꽝) 수, still 은 구슬 받기의 고정 모드. */
+  public setGame(game: Game, dummies = 0, still = false) {
     this._game = game;
+    this._still = still;
     this._dummies = Math.max(0, Math.min(30, Math.floor(dummies) || 0));
   }
 
@@ -689,7 +691,7 @@ export class Roulette extends EventTarget {
         this._battle = sim;
         this._battleView = new BombView(sim, this._sfx, image);
       } else if (this._game === 'pachinko') {
-        const sim = new PachinkoSim(this._marbles, dummies);
+        const sim = new PachinkoSim(this._marbles, dummies, this._still);
         this._battle = sim;
         this._battleView = new PachinkoView(sim, this._sfx, image);
       } else {

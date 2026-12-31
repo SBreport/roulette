@@ -29,6 +29,12 @@ const BOMB_R = 7.5;
 const FLY_TIME = 0.6;
 const SAVOR = 0.6; // 끝나고 결과를 띄우기까지
 const CLEAR = 0.45; // 마지막 연기가 걷히는 시간
+/** 그을린 얼룩의 자리와 크기 */
+const SOOT = [
+  [-6, -20, 3.4],
+  [5, -14, 2.8],
+  [3, -23, 2.2],
+];
 const STAMP_TIME = 1;
 const COUNT_LIFE = 0.68;
 const SQUASH = 0.62; // 바닥을 눕히는 정도
@@ -72,8 +78,8 @@ export class BombView {
   private _flash = 0;
   private _shake = 0;
   private _hush: { bomb: number; age: number } | null = null;
-  /** 마지막 폭발의 연기. after 는 결과가 나온 뒤 흐른 시간, 그 전에는 -1 */
-  private _smoke: { after: number; at: Point[] } | null = null;
+  /** 마지막 폭발의 옅은 연기 속 두 사람. after 는 결과가 나온 뒤 흐른 시간, 그 전에는 -1 */
+  private _smoke: { after: number; tops: Player[] } | null = null;
   private _sooty: Player | null = null;
   private _passes = new Map<number, { from: Player; to: Player; back: boolean }>();
   private _seen = new Map<number, { p: number; stuck: boolean; holder: Player; to: Player | null }>();
@@ -160,6 +166,7 @@ export class BombView {
       case 'out':
         if (this._smoke && this._smoke.after < 0) {
           this._smoke.after = 0;
+          this._fly.set(event.top, { x: event.top.x, y: event.top.y, age: 0 });
           this._sooty = this._sim.tops.find((top) => top !== event.top && !this._blown.has(top)) ?? null;
         }
         if (!event.top.dummy) {
@@ -182,9 +189,9 @@ export class BombView {
     this._blown.add(victim);
     this._flash = 1;
     this._shake = 0.4;
-    // 마지막 대결은 누가 졌는지 보이면 안 되므로 날아가는 몸도 파편도 없다.
+    // 마지막 대결은 결과가 나올 때까지 둘 다 똑같이 그을린 모습으로 세워 둔다.
     if (smoke) {
-      this._smoke = { after: -1, at: [...this._standing(), victim].map(({ x, y }) => ({ x, y })) };
+      this._smoke = { after: -1, tops: [...this._standing(), victim] };
       return;
     }
     this._fly.set(victim, { x: victim.x, y: victim.y, age: 0 });
@@ -486,14 +493,14 @@ export class BombView {
     this._drawShards(ctx, true);
 
     // 아래쪽 사람이 앞에 온다.
-    const order = this._standing().sort((a, b) => a.y - b.y);
+    const waiting = this._smoke !== null && this._smoke.after < 0;
+    const order = waiting ? [] : this._standing().sort((a, b) => a.y - b.y);
     this._drawPeople(ctx, width, height, order);
     if (!this._smoke) sim.bombs.forEach((bomb) => this._drawBomb(ctx, bomb));
     this._drawBooms(ctx);
     this._drawFliers(ctx);
     this._drawSmoke(ctx);
-    // 남은 이름이 하나뿐이면 연기가 걷히기 전에 승부가 드러난다.
-    if (!over && !(this._smoke && this._smoke.after < 0)) this._drawNames(ctx, order, ui, width);
+    if (!over && !waiting) this._drawNames(ctx, order, ui, width);
     this._drawStamps(ctx, ui);
     ctx.restore();
 
@@ -501,7 +508,7 @@ export class BombView {
     this._drawCount(ctx, width, height);
     if (over) this._drawWinners(ctx, width, height, winners);
     if (this._flash > 0) {
-      ctx.fillStyle = `rgba(255, 255, 255, ${this._flash * this._flash})`;
+      ctx.fillStyle = `rgba(255, 255, 255, ${this._flash * this._flash * 0.4})`;
       ctx.fillRect(0, 0, width, height);
     }
   }
@@ -607,12 +614,7 @@ export class BombView {
     } else drawBody(ctx, won ? 'cheer' : moving ? 'run' : 'stand', beat, look);
     if (won) {
       // 그을린 얼굴
-      for (const [x, y, r] of [
-        [-6, -20, 3.4],
-        [5, -14, 2.8],
-        [3, -23, 2.2],
-      ])
-        oval(ctx, x, y, r * 1.2, r, 'rgba(24, 18, 30, 0.6)');
+      for (const [x, y, r] of SOOT) oval(ctx, x, y, r * 1.2, r, 'rgba(24, 18, 30, 0.6)');
     }
     ctx.restore();
   }
@@ -814,7 +816,7 @@ export class BombView {
       const foot = this._at(boom.x, boom.y);
       const y = foot.y - 24 * s;
       // 연기
-      ctx.globalAlpha = clamp(1 - age) * 0.7;
+      ctx.globalAlpha = clamp(1 - age) * 0.28;
       for (let i = 0; i < 7; i++) {
         const a = i * 2.4;
         const far = (8 + age * 20) * s;
@@ -823,7 +825,7 @@ export class BombView {
       }
       // 불꽃 고리
       const grow = 1 - (1 - clamp(age / 0.45)) ** 3;
-      ctx.globalAlpha = clamp(1 - age / 0.5);
+      ctx.globalAlpha = clamp(1 - age / 0.5) * 0.55;
       for (const [color, wide, k] of [
         ['#ff5a2a', 9, 1],
         ['#ffd23f', 5, 0.8],
@@ -962,20 +964,29 @@ export class BombView {
     ctx.globalAlpha = 1;
   }
 
-  // 마지막 연기. 화면은 그대로 두고 남은 두 사람만 똑같이 가린다.
+  // 마지막 연기. 둘 다 새까맣게 그을려 누가 졌는지 모르고, 연기는 그 모습이 비치게 옅다.
   private _drawSmoke(ctx: Ctx) {
     if (!this._smoke) return;
     const k = clamp(this._smoke.after / CLEAR);
     if (k >= 1) return;
     const { s } = this._now;
     ctx.save();
-    for (const spot of this._smoke.at) {
+    if (this._smoke.after < 0) {
+      for (const top of [...this._smoke.tops].sort((a, b) => a.y - b.y)) {
+        const foot = this._at(top.x, top.y);
+        oval(ctx, foot.x, foot.y, 10 * s, 3 * s, 'rgba(0, 0, 0, 0.4)');
+        ctx.save();
+        ctx.translate(foot.x + Math.sin(this._clock * 70) * 0.6 * s, foot.y);
+        ctx.scale(s, s);
+        drawBody(ctx, 'shock', 0, this._look(top, 'hurt'));
+        for (const [x, y, r] of SOOT) oval(ctx, x, y, r * 1.2, r, 'rgba(24, 18, 30, 0.6)');
+        ctx.restore();
+      }
+    }
+    for (const spot of this._smoke.tops) {
       const foot = this._at(spot.x, spot.y);
       const cy = foot.y - 17 * s;
-      // 몸이 비치지 않게 속을 먼저 채우고, 흐린 뭉치로 둘레를 몽글하게 두른다.
-      ctx.globalAlpha = clamp(1 - k * 3);
-      oval(ctx, foot.x, cy, 19 * s, 23 * s, '#6f6790');
-      ctx.globalAlpha = (1 - k) ** 1.5;
+      ctx.globalAlpha = 0.3 * (1 - k) ** 1.5;
       for (let i = 0; i < 12; i++) {
         const turn = i * 2.4 + Math.sin(this._clock * 0.9 + i) * 0.12;
         // 걷힐 때는 바깥으로 밀려난다.

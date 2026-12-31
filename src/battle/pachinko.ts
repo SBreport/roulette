@@ -1,22 +1,20 @@
-// 구슬 받기의 규칙. 위쪽 못판에서 쏟아진 구슬이 물결 뒤에 숨었다가 고르게 퍼져 나와 칸마다의 바구니로 떨어진다.
-// 못판만 거치면 가운데가 몇 배 유리하다. 그래서 물결에서 나올 자리를 새로 뽑고, 어느 자리에 누가 있는지는 보지 않는다.
+// 구슬 받기의 규칙. 못판 위에서 쏟아진 구슬을 머리 위 바구니로 받는다. 놓친 구슬은 바닥에 떨어져 사라진다.
+// 뛰어다니기와 고정(still) 두 가지다. 고정은 제자리에서 바구니만 조금씩 움직인다.
+// 빠르기와 시작 자리, 못판의 범퍼 자리는 판마다 무작위라 누구에게나 똑같다.
 // 화면은 pachinkoView.ts 가 맡는다.
 
 export type PachinkoEntry = { name: string; hue: number };
 
-/** 길이 단위는 사람 그림의 한 칸(키 약 28). 아래 칸은 왼쪽 위가 (0,0), 물결 바로 밑이 y=0, 발 디디는 바닥이 y=LOW */
-export const PITCH = 26; // 여럿일 때 한 칸의 폭
-export const LOW = 180;
-/** 바구니 주둥이의 높이와 반폭, 바닥에서 바구니를 든 사람 키까지 */
-export const MOUTH = 140;
+/** 길이 단위는 사람 그림의 한 칸(키 약 28). 못판은 왼쪽 위가 (0,0), 발 디디는 바닥이 y=tall */
+export const PITCH = 26; // 줄 설 때 한 사람 몫의 가장 좁은 폭
+/** 바구니 주둥이의 반폭과, 바닥에서 주둥이까지의 높이 */
 export const HALF = 11;
+export const REACH = 40;
 /** 금구슬 하나가 치는 은구슬 수 */
 export const GOLD_WORTH = 10;
+/** 구슬 반지름. 못판의 배율 k 를 곱해 쓴다 */
 export const BALL = 2;
 export const GOLD_BALL = 4.2;
-/** 위쪽 못판은 따로 노는 좌표다. 왼쪽 위가 (0,0), 물결에 잠기는 곳이 y=TOP_H */
-export const TOP_W = 300;
-export const TOP_H = 170;
 
 export type Catcher = {
   id: number; // 참가자는 명단의 번호, 꽝은 음수
@@ -25,9 +23,9 @@ export type Catcher = {
   dummy: boolean;
   /** 끝에 순위가 정해질 때까지 모두 in */
   state: 'in' | 'out';
-  /** 서 있는 칸. 왼쪽부터 0. 판을 만들 때 섞고 끝까지 그대로다 */
+  /** 줄 설 때의 자리. 왼쪽부터 0. 판을 만들 때 섞고, 구슬이 그치면 서 있는 차례대로 다시 매긴다 */
   slot: number;
-  /** 바구니 가운데의 가로 자리. 자기 칸 안에서 구슬 쪽으로 움직인다 */
+  /** 바구니 가운데의 가로 자리 */
   x: number;
   vx: number;
   /** 받은 은구슬 수 */
@@ -36,14 +34,22 @@ export type Catcher = {
   gold: number;
   /** 지금까지 공개된 합계. reveal 전에는 0 */
   shown: number;
-  /** 머리 위로 다가오는 구슬이 있는 정도 0~1. 까치발을 들고 뻗는다 */
+  /** 노리는 구슬이 다가온 정도 0~1. 까치발을 들고 뻗는다 */
   hope: number;
   /** out 뒤 흐른 시간 */
   gone: number;
 };
 
-/** top 은 위쪽 못판(TOP 좌표), wave 는 물결 뒤에 숨음, low 는 아래(칸 좌표), miss 는 못 받고 바닥에서 사라지는 중 */
-export type Ball = { id: number; state: 'top' | 'wave' | 'low' | 'miss'; x: number; y: number; vx: number; vy: number };
+/** rail 은 천장을 따라 쏘아지는 중, fall 은 못 사이, miss 는 놓쳐서 바닥에 떨어지는 중 */
+export type Ball = {
+  id: number;
+  state: 'rail' | 'fall' | 'miss';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+};
 
 export type Gold = {
   id: number;
@@ -51,7 +57,8 @@ export type Gold = {
   y: number;
   vx: number;
   vy: number;
-  /** wait 은 아직 물결 뒤, fall 은 못 사이, rim 은 바구니 테두리 위를 튀는 중, in 은 들어감 */
+  age: number;
+  /** wait 은 아직 안 나옴, fall 은 못 사이, rim 은 바구니 테두리 위를 튀는 중, in 은 들어감 */
   state: 'wait' | 'fall' | 'rim' | 'in';
   /** 들어간 뒤에만 있다 */
   winner: Catcher | null;
@@ -60,7 +67,7 @@ export type Gold = {
 export const scoreOf = (top: Catcher) => top.count + top.gold * GOLD_WORTH;
 
 export type Peg = { x: number; y: number };
-/** 위쪽 못판의 장치. 범퍼는 세게 튕기고, 바람개비는 돌면서 구슬을 채 간다 */
+/** 못판의 장치. 범퍼는 세게 튕기고, 바람개비는 돌면서 구슬을 채 간다 */
 export type Bumper = { x: number; y: number; r: number; hit: number }; // hit 은 맞은 뒤 흐른 시간
 export type Wheel = { x: number; y: number; r: number; angle: number; spin: number };
 
@@ -68,11 +75,11 @@ export type PachinkoEvent =
   | { type: 'count'; n: number }
   /** 구슬이 쏟아지기 시작한다 */
   | { type: 'pour' }
-  /** 물살이 from 칸부터 to 칸까지로 몰린다. 오른쪽 끝을 넘으면 왼쪽 끝으로 이어진다. power 는 세기 1~2 */
-  | { type: 'current'; from: number; to: number; power: number }
-  /** 못·범퍼·바람개비에 튕겼다. where 는 위쪽인지 아래인지. 많으므로 소리 쪽에서 솎는다 */
-  | { type: 'ting'; where: 'top' | 'low'; kind: 'peg' | 'bumper' | 'wheel' }
+  /** 못·범퍼·바람개비에 튕겼다. 많으므로 소리 쪽에서 솎는다 */
+  | { type: 'ting'; kind: 'peg' | 'bumper' | 'wheel' }
   | { type: 'catch'; top: Catcher }
+  /** 바닥에 떨어졌다. near 는 아깝게 놓친 사람 */
+  | { type: 'miss'; near: Catcher | null }
   /** 은구슬이 그치고 금구슬 시간 */
   | { type: 'hush'; golds: number }
   | { type: 'gold'; gold: Gold }
@@ -95,35 +102,50 @@ export type PachinkoEvent =
   | { type: 'done' };
 
 const COUNT_GAP = 0.7;
-/** 바구니 하나 몫으로 초당 쏘는 구슬 수. POUR 초 동안 쏟고 끝으로 갈수록 SPEEDUP 만큼 빨라진다 */
-const RATE = 2.15;
-const POUR = 14;
+/** 한 사람 몫으로 초당 쏘는 구슬 수. POUR 초 동안 쏟고 끝으로 갈수록 SPEEDUP 만큼 빨라진다 */
+const RATE = 2.9;
+const RATE_STILL = 1.65;
+const POUR = 10;
 const SPEEDUP = 0.5;
 const MOST_BALLS = 300;
-/** 물살 한 바퀴에 칸 하나가 받는 구슬 수의 기준. 토막마다 SWING 배로 흔들어 사람 사이를 벌린다 */
-const SHARE = 8;
-const SWING = [0.4, 2.2];
-/** 물살을 타지 않고 전체에 고르게 나오는 비율 */
-const CALM = 0.2;
-/** 공개: 마지막 금구슬 뒤 멈칫, 투명해지는 시간, 은구슬을 세는 시간, 금구슬·동점·순위 사이 */
-const HOLD = 0.8;
+/** 소나기: 이만큼의 구슬이 한곳(폭의 SPREAD 배 안)에 몰려 떨어지고, 자리는 SPOT 초마다 옮겨 간다 */
+const SHOWER = 0.6;
+const SPREAD = 0.14;
+const SPOT = [1.3, 2.4];
+/** 달리는 빠르기와 순발력, 이 높이 안의 구슬만 보고 노린다 */
+const RUN = 105;
+const ACCEL = 900;
+const SIGHT = 95;
+/** 고정일 때 바구니가 움직이는 빠르기와, 제자리에서 벗어나는 최대 거리 */
+const LEAN = 40;
+const LEAN_FAR = 9;
+/** 서로 이보다 가까우면 밀려난다. 몸 폭의 절반쯤 */
+const PERSONAL = 13;
+/** 공개: 마지막 금구슬 뒤 멈칫, 줄 서는 시간, 투명해지는 시간, 은구슬을 세는 시간, 금구슬·동점·순위 사이 */
+const HOLD = 0.7;
+const LINE_UP = 0.8;
 const FADE = 0.8;
-const TALLY = 4.5;
+const TALLY = 4.1;
 const BONUS_GAP = 0.8;
 const TIE_WAIT = 0.6;
 const EXTRA_FALL = 0.7;
 const OUT_WAIT = 0.5;
 const DONE_WAIT = 1.2;
-/** 아래 못. 줄 수, 첫 줄 높이, 줄 간격 */
-export const PEG_ROWS = 6;
-const PEG_Y = 26;
-const PEG_GAP = 15;
-/** 위쪽 못판의 못 반지름과 중력 */
+/** 못판의 치수. 모두 배율 k 를 곱한다. 못판 높이가 BOARD 일 때 k=1 */
+const BOARD = 350;
+const PEG_Y = 46;
+const PEG_X = 20;
+const PEG_GAP = 17;
 const PIN = 1.5;
-const GRAVITY = 170;
+/** 못판만 거치면 벽 쪽에 구슬이 몰린다. 떨어질 자리를 고르게 뽑아 두고 그쪽으로 살짝 당긴다 */
+const PULL = 16;
+const GRAVITY = 330;
+const TOP_SPEED = 340;
 const CELL = 20;
-/** 바구니가 쫓아가는 빠르기 */
-const CHASE = 40;
+/** 천장 모서리의 둥근 정도 */
+export const CORNER = 36;
+/** 마지막 못과 주둥이 사이. 사람들이 보고 뛰어올 틈이다 */
+const GAP = 50;
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const int = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1));
@@ -135,58 +157,18 @@ function shuffle<T>(list: T[]) {
   }
   return list;
 }
-
-/**
- * 아래 못의 걸음. 자리 u 는 반 칸 단위(0~2M)라 짝수 줄은 짝수, 홀수 줄은 홀수다.
- * 좌우 반반이고 벽에서는 안쪽으로만 가면 고른 분포가 그대로 남고, 거꾸로 걸어도 같은 걸음이다.
- */
-export function pegStep(u: number, M: number) {
-  if (u <= 0) return 1;
-  if (u >= 2 * M) return 2 * M - 1;
-  return Math.random() < 0.5 ? u - 1 : u + 1;
-}
-
 /** 벽에서 접는다 */
-export const fold = (x: number, width: number) => (x < 0 ? -x : x > width ? 2 * width - x : x);
-
-/** 포물선 토막. up 은 처음에 위로 튀는 빠르기 비슷한 값(길이 단위) */
-type Arc = { x0: number; y0: number; x1: number; y1: number; t: number; dur: number; up: number };
-type Moving = { x: number; y: number; vx: number; vy: number };
-
-const arc = (x0: number, y0: number, x1: number, y1: number, dur: number, up = 0): Arc => ({
-  x0,
-  y0,
-  x1,
-  y1,
-  t: 0,
-  dur,
-  up,
-});
-
-/** 토막을 따라 옮긴다. 끝났으면 true */
-function follow(who: Moving, a: Arc, dt: number) {
-  a.t += dt;
-  const s = Math.min(1, a.t / a.dur);
-  const fallen = a.y1 - a.y0 + a.up;
-  who.x = a.x0 + (a.x1 - a.x0) * s;
-  who.y = a.y0 - a.up * s + fallen * s * s;
-  who.vx = (a.x1 - a.x0) / a.dur;
-  who.vy = (2 * fallen * s - a.up) / a.dur;
-  return a.t >= a.dur;
-}
-
-/** 움직임에만 쓰는 값. 화면은 볼 필요가 없다 */
-type Drop = Ball & {
-  age: number; // 위쪽에서는 나온 뒤, 물결에서는 남은, miss 에서는 흐른 시간
-  arc: Arc | null;
-  row: number; // 다음에 닿을 못 줄. PEG_ROWS 면 바구니로 가는 중
-  path: number[]; // 줄마다 닿을 못(반 칸 단위)
-  goal: number; // 떨어질 가로 자리
+const fold = (x: number, width: number) => {
+  const m = ((x % (2 * width)) + 2 * width) % (2 * width);
+  return m > width ? 2 * width - m : m;
 };
 
-/** 금구슬 길의 한 토막. 끝에서 닿는 것이 hit */
-type Leg = Arc & { hit: 'peg' | 'rim' | null; slot: number };
-type Shot = Gold & { delay: number; legs: Leg[]; at: number; target: Catcher };
+/** 바구니 테두리 사이를 뛰는 포물선. 닿을 사람이 움직이므로 끝점은 매번 다시 잰다 */
+type Hop = { x0: number; y0: number; t: number; dur: number; up: number; who: Catcher; side: number };
+type Drop = Ball & { goal: number }; // goal 은 떨어질 가로 자리. 천장에서도 여기서 떨어져 나온다
+type Shot = Gold & { delay: number; hop: Hop | null; left: number; last: boolean; target: Catcher };
+/** 움직임에만 쓰는 값. 화면은 볼 필요가 없다 */
+type Runner = Catcher & { want: Drop | null; think: number; pace: number; roam: number; after: Shot | null };
 
 export class PachinkoSim {
   tops: Catcher[];
@@ -194,65 +176,91 @@ export class PachinkoSim {
   golds: Gold[] = [];
   events: PachinkoEvent[] = [];
   pegs: Peg[] = [];
-  topPegs: Peg[] = [];
-  bumpers: Bumper[] = [
-    { x: 78, y: 62, r: 8, hit: 9 },
-    { x: 222, y: 62, r: 8, hit: 9 },
-    { x: 150, y: 96, r: 9, hit: 9 },
-  ];
-  wheels: Wheel[] = [
-    { x: 92, y: 124, r: 11, angle: 0, spin: 3.2 },
-    { x: 208, y: 124, r: 11, angle: 0, spin: -3.2 },
-  ];
+  bumpers: Bumper[] = [];
+  wheels: Wheel[] = [];
+  /** 고정 모드인가 */
+  readonly still: boolean;
   running = false;
   done = false;
   phase: 'ready' | 'count' | 'pour' | 'gold' | 'reveal' = 'ready';
   /** 동점을 가르는 구슬이 떨어지는 중. t 는 0~1 */
   extra: { top: Catcher; t: number } | null = null;
   width = 0;
+  tall = BOARD;
   slots = 0;
   pitch = PITCH;
+  /** 못판의 배율. 못판이 높으면 못·구슬·중력이 함께 커져 떨어지는 시간이 같다 */
+  k = 1;
 
+  private _runners: Runner[];
   private _balls: Drop[] = [];
   private _shots: Shot[] = [];
   private _count = 3;
   private _wait = 0;
   private _time = 0; // 쏟기 시작한 뒤
   private _spawn = 0;
+  private _spot = { x: 0, left: 0 };
   private _ids = 0;
   private _above = 0;
   private _last = 0;
-  private _hushed = -1; // 새 구슬을 끊은 뒤 흐른 시간. 아니면 -1
   private _story: Generator<number, void, number> | null = null; // 금구슬 뒤의 공개
-  private _segments: { from: number; to: number }[] = [];
-  private _segment = { from: 0, to: 0 }; // to 는 칸 수를 넘을 수 있다
-  private _quota = 0;
-  private _power = 1.5;
   private _cells: Peg[][] = [];
-  private _d = 13;
-  private _m = 1;
+  private _cols = 1;
+  private _shift = Math.random(); // 범퍼 자리를 판마다 옆으로 민다. 그 밑의 자리만 손해 보지 않게
 
-  constructor(entries: PachinkoEntry[], dummies: number) {
+  constructor(entries: PachinkoEntry[], dummies: number, still = false) {
+    this.still = still;
     const all = [
       ...entries.map((entry, id) => ({ id, name: entry.name, hue: entry.hue, dummy: false })),
       ...Array.from({ length: dummies }, (_, i) => ({ id: -1 - i, name: '꽝', hue: 0, dummy: true })),
     ];
-    const n = all.length;
-    this._resize(n);
+    this.slots = all.length;
     const slots = shuffle(all.map((_, i) => i));
-    this.tops = all.map((who, i) => ({
+    this._runners = all.map((who, i) => ({
       ...who,
       state: 'in' as const,
       slot: slots[i],
-      x: (slots[i] + 0.5) * this.pitch,
+      x: 0,
       vx: 0,
       count: 0,
       gold: 0,
       shown: 0,
       hope: 0,
       gone: 0,
+      want: null,
+      think: 0,
+      pace: rand(0.7, 1.3), // 오늘의 몸 상태
+      roam: 0,
+      after: null,
     }));
-    this._buildTop();
+    this.tops = this._runners;
+    this.fit(0, BOARD);
+  }
+
+  /** 구슬이 쏟아지기 전까지 화면 모양에 맞춘다. 폭은 줄 설 자리보다 좁아지지 않고, 너무 휑하지도 않게 */
+  fit(width: number, tall: number) {
+    if (this.phase !== 'ready' && this.phase !== 'count') return;
+    const least = Math.max(5, this.slots) * PITCH;
+    const wide = clamp(width, least, least * 1.5);
+    const high = clamp(tall, 220, 1200);
+    if (this.pegs.length && Math.abs(wide - this.width) < 2 && Math.abs(high - this.tall) < 2) return;
+    this.width = wide;
+    this.tall = high;
+    this.k = high / BOARD;
+    this.pitch = wide / Math.max(1, this.slots);
+    for (const top of this._runners) top.x = top.roam = (top.slot + 0.5) * this.pitch;
+    this._build();
+  }
+
+  get mouth() {
+    return this.tall - REACH;
+  }
+
+  /** 천장. 양 끝이 둥글다 */
+  roof(x: number) {
+    const r = CORNER * this.k;
+    const in_ = Math.min(x, this.width - x);
+    return in_ >= r ? 0 : r - Math.sqrt(Math.max(0, r * r - (r - in_) ** 2));
   }
 
   start(above: number, last: number) {
@@ -276,9 +284,8 @@ export class PachinkoSim {
     for (const top of this.tops) if (top.state === 'out') top.gone += dt;
     for (const wheel of this.wheels) wheel.angle += wheel.spin * dt;
     for (const bumper of this.bumpers) bumper.hit += dt;
-    if (this._hushed >= 0) this._hushed += dt;
     this._flow(dt);
-    this._chase(dt);
+    if (this.phase === 'pour' || (this.phase === 'gold' && !this._story)) this.still ? this._lean(dt) : this._run(dt);
     if (this.done) return;
     if (this._story) this._tell(dt);
     else if (this.phase === 'count') {
@@ -286,7 +293,10 @@ export class PachinkoSim {
       if (this._wait > 0) return;
       this.events.push({ type: 'count', n: --this._count });
       this._wait = COUNT_GAP;
-      if (this._count === 0) this._pour();
+      if (this._count === 0) {
+        this.phase = 'pour';
+        this.events.push({ type: 'pour' });
+      }
     } else if (this.phase === 'pour') this._fill(dt);
     else if (this.phase === 'gold') this._gold(dt);
   }
@@ -298,37 +308,50 @@ export class PachinkoSim {
     this.events.push({ type: 'count', n: 3 });
   }
 
-  /** 칸 수에 맞춰 폭과 아래 못을 다시 만든다 */
-  private _resize(slots: number) {
-    this.slots = slots;
-    this.width = Math.max(5, slots) * PITCH;
-    this.pitch = this.width / Math.max(1, slots);
-    this._m = Math.round(this.width / 13);
-    this._d = this.width / this._m;
+  /** 못과 범퍼, 바람개비를 폭과 높이에 맞춰 박는다 */
+  private _build() {
+    const { k, width } = this;
+    const parts = Math.max(1, Math.round(width / (270 * k)));
+    const w = width / parts;
+    this.bumpers = [];
+    this.wheels = [];
+    const low = this.mouth - GAP;
+    const at = (part: number) => PEG_Y * k + (low - PEG_Y * k) * part;
+    const put = (part: number, r: number) =>
+      clamp(((part + this._shift) % parts) * w, (r + 9) * k, width - (r + 9) * k);
+    for (let i = 0; i < parts; i++) {
+      for (const [x, y, r] of [
+        [0.26, 0.22, 8],
+        [0.74, 0.22, 8],
+        [0.5, 0.45, 9],
+      ])
+        this.bumpers.push({ x: put(i + x, r), y: at(y), r: r * k, hit: 9 });
+      for (const [x, spin] of [
+        [0.28, 3.2],
+        [0.72, -3.2],
+      ])
+        this.wheels.push({ x: put(i + x, 11), y: at(0.68), r: 11 * k, angle: 0, spin });
+    }
     this.pegs = [];
-    for (let row = 0; row < PEG_ROWS; row++) {
-      for (let i = 0; i <= this._m - (row % 2); i++) {
-        this.pegs.push({ x: (i + (row % 2) / 2) * this._d, y: PEG_Y + row * PEG_GAP });
+    const cols = Math.max(4, Math.round(width / (PEG_X * k)));
+    const step = width / cols;
+    for (let row = 0; PEG_Y * k + row * PEG_GAP * k <= low; row++) {
+      const y = (PEG_Y + row * PEG_GAP) * k;
+      for (let i = row % 2 ? 0.5 : 1; i < cols; i++) {
+        const x = i * step;
+        const near = [...this.bumpers, ...this.wheels].some((o) => Math.hypot(o.x - x, o.y - y) < o.r + 9 * k);
+        if (!near && y > this.roof(x) + 14 * k) this.pegs.push({ x, y });
       }
     }
-  }
-
-  private _buildTop() {
-    for (let row = 0; row < 8; row++) {
-      for (let x = row % 2 ? 20 : 10; x < TOP_W - 4; x += 20) {
-        const peg = { x, y: 30 + row * 17 };
-        const near = [...this.bumpers, ...this.wheels].some((o) => Math.hypot(o.x - x, o.y - peg.y) < o.r + 9);
-        if (!near) this.topPegs.push(peg);
-      }
-    }
-    const cols = Math.ceil(TOP_W / CELL);
-    this._cells = Array.from({ length: cols * Math.ceil(TOP_H / CELL) }, () => []);
-    // 구슬이 있는 격자 하나만 보면 되게, 닿을 수 있는 격자마다 넣어 둔다.
-    const reach = PIN + BALL;
-    for (const peg of this.topPegs) {
-      for (let cy = Math.floor((peg.y - reach) / CELL); cy <= Math.floor((peg.y + reach) / CELL); cy++) {
-        for (let cx = Math.floor((peg.x - reach) / CELL); cx <= Math.floor((peg.x + reach) / CELL); cx++) {
-          if (cx >= 0 && cx < cols) this._cells[cy * cols + cx]?.push(peg);
+    // 구슬이 있는 격자 하나만 보면 되게, 금구슬까지 닿을 수 있는 격자마다 넣어 둔다.
+    const cell = CELL * k;
+    const reach = (PIN + GOLD_BALL) * k;
+    this._cols = Math.ceil(width / cell) + 1;
+    this._cells = Array.from({ length: this._cols * (Math.ceil(this.tall / cell) + 1) }, () => []);
+    for (const peg of this.pegs) {
+      for (let cy = Math.floor((peg.y - reach) / cell); cy <= Math.floor((peg.y + reach) / cell); cy++) {
+        for (let cx = Math.floor((peg.x - reach) / cell); cx <= Math.floor((peg.x + reach) / cell); cx++) {
+          if (cx >= 0 && cx < this._cols) this._cells[cy * this._cols + cx]?.push(peg);
         }
       }
     }
@@ -336,119 +359,135 @@ export class PachinkoSim {
 
   // --- 쏟기와 구슬 ---
 
-  private _pour() {
-    this.phase = 'pour';
-    this._spawn = 1;
-    this.events.push({ type: 'pour' });
-  }
-
   private _fill(dt: number) {
     this._time += dt;
     if (this._time >= POUR) {
-      // 아래로 나온 마지막 한 알까지 받고 나서 금구슬로 넘어간다.
-      this._hushed = Math.max(0, this._hushed);
-      if (!this._balls.some((ball) => ball.state === 'low')) this._hush();
+      // 마지막 한 알까지 받고 나서 금구슬로 넘어간다.
+      if (!this._balls.some((ball) => ball.state !== 'miss')) this._hush();
       return;
     }
-    // 칸이 넓으면 바구니가 막지 못하는 틈도 넓으므로 그만큼 더 붓는다.
-    const reach = clamp(this.pitch / 2 - HALF, 0, 9);
-    this._spawn += dt * RATE * (this.width / (2 * HALF + reach)) * (1 + SPEEDUP * (this._time / POUR - 0.5));
+    this._spot.left -= dt;
+    if (this._spot.left <= 0) this._spot = { x: rand(0, this.width), left: rand(SPOT[0], SPOT[1]) };
+    // 고정은 칸이 넓으면 바구니가 막지 못하는 틈도 넓으므로 그만큼 더 붓는다.
+    const rate = this.still ? RATE_STILL * Math.max(1, this.pitch / (2 * HALF + LEAN_FAR)) : RATE;
+    this._spawn += dt * rate * this.slots * (1 + SPEEDUP * (this._time / POUR - 0.5));
     while (this._spawn >= 1) {
       this._spawn--;
       if (this._balls.length >= MOST_BALLS) continue;
-      // 오른쪽 레일에서 세기를 달리해 왼쪽으로 쏜다.
-      const ball: Drop = {
+      // 벽을 넘는 몫은 반대쪽 끝에 떨어뜨린다. 접으면 끝자리만 들쭉날쭉해진다.
+      const near = this._spot.x + (1 + rand(-SPREAD, SPREAD)) * this.width;
+      const goal = Math.random() < SHOWER ? near % this.width : rand(0, this.width);
+      // 오른쪽 벽에서 쏘아 올려 천장을 타고 왼쪽으로 달리다 goal 에서 떨어진다.
+      const x = this.width - 0.5;
+      this._balls.push({
         id: this._ids++,
-        state: 'top',
-        x: TOP_W - 6,
-        y: rand(10, 22),
-        vx: -rand(40, 260),
-        vy: -rand(0, 50),
+        state: 'rail',
+        x: x - rand(0, 0.02) * this.width,
+        y: this.roof(x),
+        vx: -this.width * rand(1.5, 1.9),
+        vy: 0,
         age: 0,
-        arc: null,
-        row: 0,
-        path: [],
-        goal: 0,
-      };
-      this._balls.push(ball);
-      this.balls.push(ball);
-      // 스무 칸이 넘으면 위 못판을 다 거치기에는 300 개가 모자란다. 넘는 몫은 물결에서 바로 나온다.
-      if (Math.random() * this.slots >= 20) this._sink(ball);
+        goal: clamp(goal, 3 * this.k, x - 3 * this.k),
+      });
     }
+    this.balls = this._balls;
   }
 
   private _flow(dt: number) {
     let gone = false;
+    const { mouth, tall } = this;
+    const low = mouth - GAP + 4 * this.k;
     for (const ball of this._balls) {
-      if (ball.state === 'top') this._bounce(ball, dt);
-      else if (ball.state === 'wave') {
-        ball.age -= dt;
-        if (ball.age <= 0 && this._hushed < 0) this._emerge(ball);
-      } else if (ball.state === 'low') this._descend(ball, dt);
-      else {
-        ball.age += dt;
-        ball.vy += 400 * dt;
-        ball.x = clamp(ball.x + ball.vx * dt, 0, this.width);
-        ball.y = Math.min(LOW, ball.y + ball.vy * dt);
-        if (ball.age >= 0.4) {
-          ball.row = -1;
-          gone = true;
+      const was = ball.y;
+      if (ball.state === 'rail') this._slide(ball, dt);
+      else if (ball.state === 'fall') {
+        ball.vx += (ball.goal - ball.x) * PULL * dt;
+        this._bounce(ball, dt, BALL * this.k, 1);
+        // 마지막 못을 벗어나면 뽑아 둔 자리로 간다. 못에서 흩어진 만큼 끝자리만 몰리거나 비는 일이 없게.
+        if (ball.y >= low && ball.y < mouth) {
+          ball.vx = clamp((ball.goal - ball.x) / Math.max(0.01, this._land(ball).t), -240 * this.k, 240 * this.k);
         }
+        if (was < mouth && ball.y >= mouth && this._catch(ball)) gone = true;
+      } else {
+        ball.age += dt;
+        ball.vy += 420 * dt;
+        ball.x = clamp(ball.x + ball.vx * dt, 0, this.width);
+        ball.y += ball.vy * dt;
+        if (ball.y > tall - 1.5) {
+          ball.y = tall - 1.5;
+          ball.vy *= -0.45;
+          ball.vx *= 0.7;
+        }
+        if (ball.age >= 0.9) gone = true;
       }
     }
-    // 끊은 뒤 0.4초면 아직 아래로 나오지 않은 것은 지운다.
-    const cut = this._hushed >= 0.4;
-    if (!gone && !cut) return;
-    this._balls = this._balls.filter((b) => b.row >= 0 && !(cut && (b.state === 'top' || b.state === 'wave')));
-    this.balls = this._balls.slice();
+    if (!gone) return;
+    this._balls = this._balls.filter((ball) => ball.age >= 0 && (ball.state !== 'miss' || ball.age < 0.9));
+    this.balls = this._balls;
   }
 
-  /** 위쪽 못판의 물리 */
-  private _bounce(ball: Drop, dt: number) {
+  /** 천장을 타고 달린다 */
+  private _slide(ball: Drop, dt: number) {
+    ball.x = Math.max(ball.goal, ball.x + ball.vx * dt);
+    ball.y = this.roof(ball.x) + BALL * this.k;
+    if (ball.x > ball.goal) return;
+    ball.state = 'fall';
+    ball.vx = rand(-40, 40) * this.k;
+  }
+
+  /** 못판의 물리. 무엇에 튕겼으면 true */
+  private _bounce(ball: Ball | Gold, dt: number, r: number, slow: number) {
+    const { k, width } = this;
+    let hit = false;
+    const ting = (kind: 'peg' | 'bumper' | 'wheel') => {
+      hit = true;
+      if (slow === 1) this.events.push({ type: 'ting', kind });
+    };
     ball.age += dt;
-    ball.vy += GRAVITY * dt;
+    ball.vy += GRAVITY * slow * k * dt;
     ball.x += ball.vx * dt;
     ball.y += ball.vy * dt;
-    const cols = Math.ceil(TOP_W / CELL);
-    const cell = this._cells[Math.floor(ball.y / CELL) * cols + Math.floor(ball.x / CELL)];
-    if (cell) {
-      for (const peg of cell) {
-        if (!this._hit(ball, peg.x, peg.y, PIN + BALL, rand(0.5, 0.65))) continue;
-        ball.vx += rand(-9, 9);
-        this.events.push({ type: 'ting', where: 'top', kind: 'peg' });
+    // 끼여서 오래 걸리는 구슬은 그냥 떨어진다.
+    if (ball.age < 6) {
+      const cell = this._cells[Math.floor(ball.y / (CELL * k)) * this._cols + Math.floor(ball.x / (CELL * k))];
+      for (const peg of cell ?? []) {
+        if (!this._hit(ball, peg.x, peg.y, PIN * k + r, rand(0.5, 0.65))) continue;
+        ball.vx += rand(-9, 9) * k;
+        ting('peg');
+      }
+      for (const bumper of this.bumpers) {
+        if (!this._hit(ball, bumper.x, bumper.y, bumper.r + r, 0.6)) continue;
+        const d = Math.hypot(ball.x - bumper.x, ball.y - bumper.y) || 1;
+        ball.vx += ((ball.x - bumper.x) / d) * 70 * k;
+        ball.vy += ((ball.y - bumper.y) / d) * 70 * k;
+        bumper.hit = 0;
+        ting('bumper');
+      }
+      for (const wheel of this.wheels) {
+        if (!this._hit(ball, wheel.x, wheel.y, wheel.r + r, 0.5)) continue;
+        ball.vx -= (ball.y - wheel.y) * wheel.spin * 0.9;
+        ball.vy += (ball.x - wheel.x) * wheel.spin * 0.9;
+        ting('wheel');
       }
     }
-    for (const bumper of this.bumpers) {
-      if (!this._hit(ball, bumper.x, bumper.y, bumper.r + BALL, 0.6)) continue;
-      const d = Math.hypot(ball.x - bumper.x, ball.y - bumper.y) || 1;
-      ball.vx += ((ball.x - bumper.x) / d) * 70;
-      ball.vy += ((ball.y - bumper.y) / d) * 70;
-      bumper.hit = 0;
-      this.events.push({ type: 'ting', where: 'top', kind: 'bumper' });
-    }
-    for (const wheel of this.wheels) {
-      if (!this._hit(ball, wheel.x, wheel.y, wheel.r + BALL, 0.5)) continue;
-      ball.vx -= (ball.y - wheel.y) * wheel.spin * 0.9;
-      ball.vy += (ball.x - wheel.x) * wheel.spin * 0.9;
-      this.events.push({ type: 'ting', where: 'top', kind: 'wheel' });
-    }
-    if (ball.x < BALL || ball.x > TOP_W - BALL) {
-      ball.x = clamp(ball.x, BALL, TOP_W - BALL);
+    if (ball.x < r || ball.x > width - r) {
+      ball.x = clamp(ball.x, r, width - r);
       ball.vx *= -0.6;
     }
-    if (ball.y < BALL) {
-      ball.y = BALL;
-      ball.vy *= -0.5;
+    const roof = this.roof(ball.x) + r;
+    if (ball.y < roof) {
+      ball.y = roof;
+      ball.vy = Math.abs(ball.vy) * 0.5;
     }
-    const speed = Math.hypot(ball.vx, ball.vy);
-    if (speed > 280) {
-      ball.vx *= 280 / speed;
-      ball.vy *= 280 / speed;
+    const speed = Math.hypot(ball.vx, ball.vy) / (TOP_SPEED * k);
+    if (speed > 1) {
+      ball.vx /= speed;
+      ball.vy /= speed;
     }
-    if (ball.y >= TOP_H || ball.age > 7) this._sink(ball);
+    return hit;
   }
 
-  private _hit(ball: Ball, x: number, y: number, reach: number, bounce: number) {
+  private _hit(ball: Ball | Gold, x: number, y: number, reach: number, bounce: number) {
     const dx = ball.x - x;
     const dy = ball.y - y;
     const d2 = dx * dx + dy * dy;
@@ -462,119 +501,152 @@ export class PachinkoSim {
     if (into >= 0) return false;
     ball.vx -= (1 + bounce) * into * nx;
     ball.vy -= (1 + bounce) * into * ny;
-    return into < -12;
+    return into < -12 * this.k;
   }
 
-  /**
-   * 물결에 잠긴다. 물살 알림이 한 박자 먼저 나가게 여기서 자리를 뽑는다.
-   * 나올 자리를 뽑으면 벽에서 되튄 구슬 탓에 끝 칸만 들쭉날쭉해지므로, 떨어질 자리를 뽑고 못을 거꾸로 올라간다.
-   */
-  private _sink(ball: Drop) {
-    if (this._quota <= 0) this._turn();
-    this._quota--;
-    const { from, to } = this._segment;
-    ball.state = 'wave';
-    ball.age = rand(0.5, 1.1);
-    ball.goal = Math.random() < CALM ? rand(0, this.width) : (rand(from, to + 1) % this.slots) * this.pitch;
-    ball.path = [2 * clamp(Math.floor(ball.goal / this._d), 0, this._m - 1) + 1];
-    while (ball.path.length < PEG_ROWS) ball.path.unshift(pegStep(ball.path[0], this._m));
-    ball.x = fold((ball.path[0] / 2 + rand(-0.5, 0.5)) * this._d, this.width);
-    ball.y = 0;
-    ball.vx = ball.vy = 0;
-  }
-
-  /** 다음 물살 토막. 한 바퀴에 모든 칸을 한 번씩 지난다. 양 끝을 이어 돌려서 끝 칸도 가운데 칸과 똑같다 */
-  private _turn() {
-    if (!this._segments.length) {
-      const [lo, hi] = this.slots <= 5 ? [1, 2] : [3, 5];
-      const start = int(0, this.slots - 1);
-      for (let at = 0; at < this.slots; ) {
-        const next = Math.min(this.slots, at + int(lo, hi));
-        const from = (start + at) % this.slots;
-        this._segments.push({ from, to: from + next - at - 1 });
-        at = next;
-      }
-      shuffle(this._segments);
-    }
-    this._segment = this._segments.pop()!;
-    // 배수는 자리와 따로 뽑는다. 어느 칸이든 기대값은 같고 판마다 몰리는 곳만 다르다.
-    const swing = rand(SWING[0], SWING[1]);
-    this._quota = Math.max(1, Math.round(SHARE * (this._segment.to - this._segment.from + 1) * swing));
-    this._power = 1 + (swing - SWING[0]) / (SWING[1] - SWING[0]);
-    this.events.push({ type: 'current', ...this._segment, power: this._power });
-  }
-
-  private _emerge(ball: Drop) {
-    ball.state = 'low';
-    ball.row = 0;
-    ball.arc = arc(ball.x, 0, (ball.path[0] * this._d) / 2, PEG_Y - BALL, rand(0.16, 0.24));
-    ball.y = 0;
-  }
-
-  /** 못 사이를 내려간다 */
-  private _descend(ball: Drop, dt: number) {
-    const a = ball.arc!;
-    const was = ball.y;
-    const over = follow(ball, a, dt);
-    if (ball.row === PEG_ROWS) {
-      if (was < MOUTH && ball.y >= MOUTH) this._catch(ball);
-      return;
-    }
-    if (!over) return;
-    this.events.push({ type: 'ting', where: 'low', kind: 'peg' });
-    ball.row++;
-    if (ball.row < PEG_ROWS) {
-      ball.arc = arc(a.x1, a.y1, (ball.path[ball.row] * this._d) / 2, a.y1 + PEG_GAP, rand(0.16, 0.24), rand(5, 11));
-    } else {
-      // 끝이 주둥이보다 살짝 아래라야 높이를 지나는 순간이 잡힌다.
-      ball.arc = arc(a.x1, a.y1, ball.goal, MOUTH + 0.1, rand(0.3, 0.4), rand(5, 11));
-    }
-  }
-
+  /** 주둥이 높이를 지나는 순간. 가운데가 더 가까운 사람이 받는다 */
   private _catch(ball: Drop) {
-    const top = this.tops.find((t) => Math.abs(ball.x - t.x) < HALF);
-    if (!top) {
-      ball.state = 'miss';
-      ball.age = 0;
-      return;
+    let top: Catcher | null = null;
+    let gap = HALF + 9;
+    for (const it of this.tops) {
+      const d = Math.abs(it.x - ball.x);
+      if (d < gap) {
+        gap = d;
+        top = it;
+      }
     }
-    ball.row = -1;
-    this._balls.splice(this._balls.indexOf(ball), 1);
-    this.balls.splice(this.balls.indexOf(ball), 1);
-    top.count++;
-    this.events.push({ type: 'catch', top });
+    if (top && gap < HALF) {
+      top.count++;
+      ball.age = -1; // _flow 가 지운다
+      this.events.push({ type: 'catch', top });
+      return true;
+    }
+    ball.state = 'miss';
+    ball.age = 0;
+    ball.vx *= 0.4;
+    this.events.push({ type: 'miss', near: top });
+    return false;
   }
 
-  /** 바구니는 제 칸 안에서 먼저 닿을 구슬 쪽으로 간다 */
-  private _chase(dt: number) {
-    const reach = Math.max(0, Math.min(this.pitch / 2 - HALF, 9));
-    const next: (Drop | undefined)[] = [];
-    if (this._hushed < 0) {
+  // --- 뛰어다니기 ---
+
+  /** 구슬이 주둥이 높이에 닿을 자리와 남은 시간. 못에 또 맞으면 달라진다 */
+  private _land(ball: Ball) {
+    const g = GRAVITY * this.k;
+    const t = (Math.sqrt(ball.vy * ball.vy + 2 * g * Math.max(0, this.mouth - ball.y)) - ball.vy) / g;
+    return { x: fold(ball.x + ball.vx * t, this.width), t };
+  }
+
+  private _run(dt: number) {
+    const crowd = this.phase === 'gold' && this._shots.length > 0;
+    const seen: { ball: Drop; x: number; t: number }[] = [];
+    if (!crowd) {
+      const from = this.mouth - SIGHT * Math.sqrt(this.k);
       for (const ball of this._balls) {
-        if (ball.state !== 'low' || ball.row < PEG_ROWS - 1 || ball.y >= MOUTH) continue;
-        const slot = clamp(Math.floor(ball.goal / this.pitch), 0, this.slots - 1);
-        if (!next[slot] || ball.y > next[slot]!.y) next[slot] = ball;
+        if (ball.state === 'fall' && ball.y > from && ball.y < this.mouth) seen.push({ ball, ...this._land(ball) });
       }
+    }
+    // 명단 순서가 먼저 고르는 순서가 되지 않게 매번 섞는다.
+    for (const top of shuffle(this._runners.slice())) {
+      const speed = RUN * top.pace * Math.sqrt(this.k);
+      let goal = top.x;
+      let hope = 0;
+      if (crowd) {
+        const gold = top.after;
+        goal = this._huddle(top);
+        if (gold && gold.state !== 'in') hope = 1 - Math.abs(gold.x - top.x) / 40;
+      } else {
+        top.think -= dt;
+        let aim = seen.find((it) => it.ball === top.want);
+        if (!aim && top.think <= 0) {
+          aim = this._pick(top, seen, speed);
+          top.want = aim?.ball ?? null;
+          top.think = rand(0.05, 0.16);
+          if (!aim && Math.abs(top.roam - top.x) < 6) top.roam = this._wander(top);
+        }
+        goal = aim ? aim.x : top.roam;
+        if (aim) {
+          top.roam = aim.x;
+          hope = 1 - aim.t / 0.5;
+        }
+      }
+      const want = clamp((goal - top.x) * 9, -speed, speed);
+      top.vx += clamp(want - top.vx, -ACCEL * dt, ACCEL * dt);
+      top.x = clamp(top.x + top.vx * dt, HALF, this.width - HALF);
+      top.hope += (clamp(hope, 0, 1) - top.hope) * (1 - Math.exp(-dt * 10));
+    }
+    // 겹치면 살살 밀어낸다. 스쳐 지나가는 것은 막지 않는다.
+    const line = this._runners.slice().sort((a, b) => a.x - b.x);
+    for (let i = 1; i < line.length; i++) {
+      const push = (PERSONAL - (line[i].x - line[i - 1].x)) * 4 * dt;
+      if (push <= 0) continue;
+      line[i].x = Math.min(this.width - HALF, line[i].x + push);
+      line[i - 1].x = Math.max(HALF, line[i - 1].x - push);
+    }
+  }
+
+  /** 고정: 제 칸에 떨어질 구슬 쪽으로 바구니만 내민다 */
+  private _lean(dt: number) {
+    const reach = clamp(this.pitch / 2 - HALF, 0, LEAN_FAR);
+    const next: ({ x: number; t: number } | undefined)[] = [];
+    for (const ball of this._balls) {
+      if (ball.state !== 'fall' || ball.y < this.mouth - GAP * 1.5 || ball.y >= this.mouth) continue;
+      const it = this._land(ball);
+      const slot = Math.min(this.slots - 1, Math.floor(it.x / this.pitch));
+      if (!next[slot] || it.t < next[slot].t) next[slot] = it;
     }
     for (const top of this.tops) {
-      if (top.state !== 'in') {
-        top.vx = top.hope = 0;
-        continue;
-      }
       const center = (top.slot + 0.5) * this.pitch;
-      const ball = next[top.slot];
-      const aim = ball ? ball.goal : center;
-      const to = clamp(aim, center - reach, center + reach);
-      const move = clamp(to - top.x, -CHASE * dt, CHASE * dt);
+      const aim = next[top.slot];
+      const to = clamp(aim?.x ?? center, center - reach, center + reach);
+      const move = clamp(to - top.x, -LEAN * dt, LEAN * dt);
       top.x += move;
       top.vx = move / dt;
-      let hope = ball ? clamp((ball.y - PEG_Y) / (MOUTH - PEG_Y), 0, 1) : 0;
-      for (const gold of this._shots) {
-        if (gold.state === 'wait' || gold.state === 'in') continue;
-        hope = Math.max(hope, 1 - Math.abs(gold.x - top.x) / (this.pitch * 2));
-      }
-      top.hope += (hope - top.hope) * (1 - Math.exp(-dt * 8));
+      let hope = aim ? 1 - aim.t / 0.5 : 0;
+      for (const gold of this._shots)
+        if (gold.state === 'fall' || gold.state === 'rim')
+          hope = Math.max(hope, 1 - Math.abs(gold.x - top.x) / (this.pitch * 2));
+      top.hope += (clamp(hope, 0, 1) - top.hope) * (1 - Math.exp(-dt * 8));
     }
+  }
+
+  /** 닿을 수 있고 아무도 노리지 않는 구슬 가운데 가까운 것 */
+  private _pick(top: Runner, seen: { ball: Drop; x: number; t: number }[], speed: number) {
+    let best: (typeof seen)[number] | undefined;
+    let least = Number.POSITIVE_INFINITY;
+    for (const it of seen) {
+      const far = Math.abs(it.x - top.x);
+      if (far - HALF > speed * it.t || this._runners.some((other) => other.want === it.ball)) continue;
+      const cost = it.t + far / speed + rand(0, 0.15);
+      if (cost < least) {
+        least = cost;
+        best = it;
+      }
+    }
+    return best;
+  }
+
+  /** 노릴 것이 없으면 아직 높이 있는 구슬 밑으로 가 본다 */
+  private _wander(top: Runner) {
+    const high = this._balls.filter((ball) => ball.state === 'fall' && Math.abs(ball.x - top.x) < 110);
+    const x = high.length ? high[int(0, high.length - 1)].x : top.x + rand(-45, 45);
+    return clamp(x, HALF, this.width - HALF);
+  }
+
+  /** 금구슬 밑에 어깨를 맞대고 몰린다 */
+  private _huddle(top: Runner) {
+    const gold = top.after;
+    if (!gold || gold.state === 'in') return top.x;
+    const pals = this._pals(gold);
+    const half = (pals.length * PERSONAL) / 2;
+    const room = Math.max(half + HALF / 2, 0);
+    const center = this.width > room * 2 ? clamp(gold.x, room, this.width - room) : this.width / 2;
+    return center + (pals.indexOf(top) + 0.5) * PERSONAL - half;
+  }
+
+  /** 이 금구슬을 쫓는 사람들. 왼쪽부터 */
+  private _pals(gold: Shot) {
+    return this._runners.filter((it) => this.still || it.after === gold).sort((a, b) => a.x - b.x);
   }
 
   // --- 금구슬 ---
@@ -583,90 +655,54 @@ export class PachinkoSim {
     return clamp(Math.round(this.slots / 5), 1, 4);
   }
 
-  /** 구슬을 끊는다. 금구슬 받을 사람도 여기서 정한다 */
+  /** 구슬을 끊는다 */
   private _hush() {
     this.phase = 'gold';
-    this._wait = 0.8;
+    this._wait = 0.7;
     this.events.push({ type: 'hush', golds: this._goldCount() });
   }
 
   private _gold(dt: number) {
     if (!this._shots.length) {
       this._wait -= dt;
-      if (this._wait > 0 || this._balls.some((ball) => ball.state !== 'miss')) return;
-      // 자리에 따라 금구슬이 잘 가는 곳이 생기지 않게, 모두에게서 똑같은 확률로 먼저 뽑고 길은 거꾸로 만든다.
-      const winners = shuffle(this.tops.slice()).slice(0, this._goldCount());
-      this._shots = winners.map((top, i) => this._aim(top, i, i === winners.length - 1));
+      if (this._wait > 0) return;
+      // 서 있는 자리에 따라 금구슬이 잘 가지 않게, 받을 사람은 모두에게서 똑같은 확률로 먼저 뽑는다.
+      const winners = shuffle(this._runners.slice()).slice(0, this._goldCount());
+      const strips = shuffle(winners.map((_, i) => i));
+      this._shots = winners.map((target, i) => ({
+        id: this._ids++,
+        // 고정은 사람이 따라올 수 없으므로 받을 사람 근처로 떨어뜨린다.
+        x: this.still
+          ? clamp(target.x + rand(-0.22, 0.22) * this.width, 6 * this.k, this.width - 6 * this.k)
+          : ((strips[i] + rand(0.2, 0.8)) / winners.length) * this.width,
+        y: GOLD_BALL * this.k,
+        vx: rand(-30, 30) * this.k,
+        vy: 0,
+        age: 0,
+        state: 'wait' as const,
+        winner: null,
+        delay: 0.2 + i * 0.25,
+        hop: null,
+        left: i === winners.length - 1 ? int(4, 6) : int(1, 3),
+        last: i === winners.length - 1,
+        target,
+      }));
       this.golds = this._shots;
+      for (const gold of this._shots) gold.y += this.roof(gold.x);
+      this._follow(shuffle(this._runners.slice()));
     }
     for (const gold of this._shots) this._roll(gold, dt);
     if (this._shots.every((gold) => gold.state === 'in')) this._story = this._show();
   }
 
-  /** 받을 사람에게서 거꾸로 길을 만든다 */
-  private _aim(target: Catcher, index: number, last: boolean): Shot {
-    const n = this.slots;
-    const center = (slot: number) => (slot + 0.5) * this.pitch;
-    const rimY = MOUTH - GOLD_BALL;
-    // 테두리에서 튈 칸들
-    const chain: number[] = [];
-    let at = target.slot;
-    for (let k = last ? int(4, 7) : int(1, 3); k > 0; k--) {
-      const near = [-3, -2, -1, 1, 2, 3].map((s) => at + s).filter((s) => s >= 0 && s < n);
-      at = near[int(0, near.length - 1)];
-      chain.unshift(at);
+  /** 아직 안 들어간 금구슬에 고르게 붙는다. 받을 사람은 제 것을 쫓는다 */
+  private _follow(tops: Runner[]) {
+    const open = this._shots.filter((gold) => gold.state !== 'in');
+    let at = 0;
+    for (const top of tops) {
+      if (top.gold) top.after = null;
+      else top.after = open.find((gold) => gold.target === top) ?? open[at++ % Math.max(1, open.length)] ?? null;
     }
-    const taps = chain.map((slot) => ({ slot, x: center(slot) + (Math.random() < 0.5 ? -HALF : HALF) }));
-    // 마지막 줄의 못과, 거기 닿을 수 있는 첫 줄의 못
-    const goal = taps[0].x;
-    const end = 2 * clamp(Math.floor(goal / this._d), 0, this._m - 1) + 1;
-    const endX = (end * this._d) / 2;
-    const reach = (this._d * (PEG_ROWS - 1)) / 2;
-    const x = rand(Math.max(0, endX - reach), Math.min(this.width, endX + reach));
-    let u = 2 * clamp(Math.round(x / this._d), 0, this._m);
-    const y = PEG_Y - GOLD_BALL;
-    const rowTime = last ? 0.3 : 0.2;
-    const legs: Leg[] = [{ ...arc(x, 0, (u * this._d) / 2, y, rowTime), hit: 'peg', slot: 0 }];
-    const push = (x1: number, y1: number, dur: number, up: number, hit: Leg['hit'], slot = 0) => {
-      const from = legs[legs.length - 1];
-      legs.push({ ...arc(from.x1, from.y1, x1, y1, dur, up), hit, slot });
-    };
-    for (let row = 1; row < PEG_ROWS; row++) {
-      const rest = PEG_ROWS - 1 - row;
-      const ways = [u - 1, u + 1].filter((v) => v >= 0 && v <= 2 * this._m && Math.abs(end - v) <= rest);
-      u = ways[int(0, ways.length - 1)];
-      push((u * this._d) / 2, y + row * PEG_GAP, rowTime * rand(0.85, 1.15), rand(6, 12), 'peg');
-    }
-    // 남는 시간은 테두리 위 튀기에 갈수록 짧게 나눠 준다.
-    const total = last ? rand(6, 6.8) : rand(2.3, 2.8);
-    const leap = last ? 1.1 : 0.7;
-    const drop = 0.3;
-    const spare = total - rowTime * PEG_ROWS - drop - leap;
-    let wait = 0.3;
-    push(taps[0].x, rimY, drop, 8, 'rim', taps[0].slot);
-    const gaps = taps.length - 1;
-    const sum = (gaps * (gaps + 3)) / 2;
-    for (let i = 1; i <= gaps; i++) {
-      const share = (gaps - i + 2) / sum;
-      const dur = Math.max(0.2, (spare - wait) * share);
-      push(taps[i].x, rimY, dur, 16 + 90 * dur * share, 'rim', taps[i].slot);
-    }
-    if (!gaps) wait = Math.max(wait, spare);
-    // 마지막은 높게 솟았다 들어간다.
-    push(center(target.slot), MOUTH + 4, leap, last ? 120 : 80, null);
-    return {
-      id: this._ids++,
-      x,
-      y: 0,
-      vx: 0,
-      vy: 0,
-      state: 'wait',
-      winner: null,
-      delay: wait + index * 0.28,
-      legs,
-      at: 0,
-      target,
-    };
   }
 
   private _roll(gold: Shot, dt: number) {
@@ -677,22 +713,56 @@ export class PachinkoSim {
       gold.state = 'fall';
       this.events.push({ type: 'gold', gold });
     }
-    const leg = gold.legs[gold.at];
-    if (!follow(gold, leg, dt)) return;
-    gold.at++;
-    if (leg.hit === 'peg') this.events.push({ type: 'bounce', gold, kind: 'peg', top: null });
-    else if (leg.hit === 'rim') {
-      gold.state = 'rim';
-      const top = this.tops.find((t) => t.slot === leg.slot) ?? null;
-      this.events.push({ type: 'bounce', gold, kind: 'rim', top });
+    const rim = this.mouth - GOLD_BALL;
+    if (!gold.hop) {
+      if (this._bounce(gold, dt, GOLD_BALL * this.k, 0.8))
+        this.events.push({ type: 'bounce', gold, kind: 'peg', top: null });
+      if (gold.y < this.mouth - GAP + 12) return;
+      // 못을 벗어나면 가장 가까운 사람의 테두리로
+      const near = this._pals(gold).sort((a, b) => Math.abs(a.x - gold.x) - Math.abs(b.x - gold.x))[0];
+      const dur = Math.min(0.4, (0.8 * (rim - gold.y)) / Math.max(1, gold.vy));
+      this._leap(gold, near, Math.sign(gold.x - near.x) || 1, dur, -gold.vy * dur);
     }
-    if (gold.at < gold.legs.length) return;
-    const top = gold.target;
-    gold.state = 'in';
-    gold.winner = top;
-    gold.vx = gold.vy = 0;
-    top.gold++;
-    this.events.push({ type: 'jackpot', gold, top });
+    const hop = gold.hop!;
+    hop.t += dt;
+    const s = Math.min(1, hop.t / hop.dur);
+    const x1 = hop.who.x + hop.side * HALF;
+    const y1 = hop.side ? rim : this.mouth + 4;
+    const fallen = y1 - hop.y0 + hop.up;
+    gold.x = clamp(hop.x0 + (x1 - hop.x0) * s, 0, this.width);
+    gold.y = hop.y0 - hop.up * s + fallen * s * s;
+    gold.vx = (x1 - hop.x0) / hop.dur;
+    gold.vy = (2 * fallen * s - hop.up) / hop.dur;
+    if (s < 1) return;
+    if (!hop.side) {
+      const top = gold.target;
+      gold.state = 'in';
+      gold.winner = top;
+      gold.vx = gold.vy = 0;
+      top.gold++;
+      this.events.push({ type: 'jackpot', gold, top });
+      this._follow(this._runners.filter((it) => it.after === gold));
+      return;
+    }
+    gold.state = 'rim';
+    this.events.push({ type: 'bounce', gold, kind: 'rim', top: hop.who });
+    gold.left--;
+    // 마지막은 높게 솟았다 들어간다.
+    if (gold.left <= 0) return this._leap(gold, gold.target, 0, gold.last ? 1.1 : 0.7, gold.last ? 120 : 80);
+    const pals = this._pals(gold);
+    const at = pals.indexOf(hop.who as Runner);
+    const far = Math.max(60, this.pitch * 3.1);
+    const near = pals.filter((it, i) => it !== hop.who && Math.abs(i - at) <= 3 && Math.abs(it.x - gold.x) < far);
+    // 받을 사람이 아직 멀면 그쪽으로 튄다.
+    const off = (it: Catcher) => Math.abs(it.x - gold.target.x);
+    if (off(hop.who) > far * gold.left) near.sort((a, b) => off(a) - off(b)).splice(1);
+    const dur = gold.last ? 0.3 + gold.left * 0.09 : 0.36;
+    this._leap(gold, near[int(0, near.length - 1)] ?? hop.who, Math.random() < 0.5 ? -1 : 1, dur, 14 + 70 * dur);
+  }
+
+  /** side 가 0 이면 바구니 속으로 */
+  private _leap(gold: Shot, who: Catcher, side: number, dur: number, up: number) {
+    gold.hop = { x0: gold.x, y0: gold.y, t: 0, dur, up, who, side };
   }
 
   // --- 공개와 순위 ---
@@ -710,6 +780,21 @@ export class PachinkoSim {
   /** 금구슬 뒤의 차례. yield 는 기다릴 초이고, 돌아오는 값은 그 틱의 dt */
   private *_show(): Generator<number, void, number> {
     yield HOLD;
+    // 서 있는 차례 그대로 한 줄로 벌려 선다.
+    const line = this._runners.slice().sort((a, b) => a.x - b.x);
+    const from = line.map((top) => top.x);
+    line.forEach((top, i) => (top.slot = i));
+    for (let past = 0; past < LINE_UP; ) {
+      const dt = yield 0;
+      past += dt;
+      const s = Math.min(1, past / LINE_UP);
+      line.forEach((top, i) => {
+        const x = from[i] + ((i + 0.5) * this.pitch - from[i]) * s * s * (3 - 2 * s);
+        top.vx = s < 1 ? (x - top.x) / dt : 0;
+        top.x = x;
+        top.hope *= 0.95;
+      });
+    }
     this.phase = 'reveal';
     this.events.push({ type: 'reveal' });
     yield FADE;

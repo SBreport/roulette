@@ -347,11 +347,6 @@ export class BattleSfx {
     this._tone('sine', 330, 170, 0.09, 0.2);
   }
 
-  /** 물결 속에서 자글자글. level 0~1 */
-  sizzle(level: number) {
-    this._burst(500 + Math.random() * 700, 0.1, 0.03 + level * 0.12, 'bandpass');
-  }
-
   /** 바구니에 톡. 개수가 들리면 안 되므로 높이는 살짝 무작위 */
   catchNote() {
     if (!this._ctx) return;

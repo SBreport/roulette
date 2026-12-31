@@ -4,17 +4,16 @@ import type { ColorTheme } from '../types/ColorTheme';
 import {
   BALL,
   type Catcher,
+  CORNER,
   GOLD_BALL,
   GOLD_WORTH,
   type Gold,
   HALF,
-  LOW,
-  MOUTH,
   type PachinkoEvent,
   type PachinkoSim,
+  PITCH,
+  REACH,
   scoreOf,
-  TOP_H,
-  TOP_W,
 } from './pachinko';
 import {
   type Art,
@@ -33,12 +32,12 @@ import {
 import type { BattleSfx } from './sfx';
 import type { BattleWinner } from './view';
 
-// 구슬 받기 화면. 늘 밤이고 카메라는 고정이다. 위는 못판, 가운데는 물결, 아래는 바구니를 든 사람들.
+// 구슬 받기 화면. 늘 밤이고 카메라는 고정이다. 큰 못판 하나의 맨 밑에 바구니를 든 사람들이 있다.
 
 type Ctx = CanvasRenderingContext2D;
 type Point = { x: number; y: number };
-/** sl 은 아래 칸의 한 칸, st 는 못판의 한 칸이 화면에서 차지하는 크기 */
-type Layout = { sl: number; st: number; lx: number; ly: number; tx: number; ty: number; wt: number; wave: number };
+/** sl 은 한 칸이 화면에서 차지하는 크기, (lx, ly) 는 못판의 왼쪽 위 */
+type Layout = { sl: number; lx: number; ly: number };
 /** 사람마다의 몸짓. 값은 모두 그 일이 일어난 시각 */
 type Mind = {
   got: number;
@@ -46,6 +45,8 @@ type Mind = {
   crouch: number;
   cheer: number;
   smack: number;
+  beat: number; // 걸음걸이가 흘러간 정도
+  left: boolean;
   face: Face;
   until: number;
 };
@@ -62,12 +63,8 @@ const STAMP_TIME = 1;
 const COUNT_LIFE = 0.68;
 const FLASH_TIME = 0.15;
 const RING_TIME = 0.45;
-const ROOF = 22; // 못판 위의 둥근 지붕
-const RAIL = 22; // 못판 오른쪽의 발사 레일
-const MACHINE_W = TOP_W + RAIL + 16;
-const MACHINE_H = ROOF + TOP_H;
 const PIX = 4; // 구슬 그림의 곱기
-const RIM = -(LOW - MOUTH); // 발끝에서 바구니 주둥이까지
+const RIM = -REACH; // 발끝에서 바구니 주둥이까지
 const CLEAR_TIME = 0.8; // 바구니가 투명해지는 시간
 const BEAD = 7.4; // 탑의 은구슬 지름. 한 줄에 셋이 바구니 폭
 const FAT = BEAD * 1.5; // 폰처럼 길쭉한 화면의 은구슬 지름. 한 줄에 둘이 바구니 폭
@@ -132,7 +129,6 @@ export class PachinkoView {
   private _flash = 0;
   private _shake = 0;
   private _heart = 0;
-  private _sizzle = 0;
   private _uncut = 0; // 뚝 끊은 소리를 되돌릴 시각
   private _pings = 0;
   private _gold: { since: number } | null = null;
@@ -140,7 +136,6 @@ export class PachinkoView {
   private _tallied = 0; // 마지막으로 숫자가 오른 시각
   private _tie: Catcher[] = [];
   private _flashed = false;
-  private _currents: { from: number; to: number; power: number; at: number; end: number }[] = [];
   private _minds = new Map<Catcher, Mind>();
   /** 순위가 정해진 사람. 꽝은 0 */
   private _ranks = new Map<Catcher, number>();
@@ -153,8 +148,7 @@ export class PachinkoView {
   private _stamps: { top: Catcher; text: string; color: string; age: number }[] = [];
   private _labels = new Map<string, { image: HTMLCanvasElement; wide: number }>();
   private _portraits = new Map<string, ReturnType<typeof artOf>[0]>();
-  private _now: Layout = { sl: 0, st: 1, lx: 0, ly: 0, tx: 0, ty: 0, wt: 0, wave: 1 };
-  private _goal = 0; // 아래 칸 배율의 목표
+  private _now: Layout = { sl: 0, lx: 0, ly: 0 };
   private _lift = -1; // 이름 입력 칸에 사람들이 가리지 않게 화면을 밀어 올린 높이. 시작하면 내려온다
   private _liftTo = 0;
   private _long = false; // 폰처럼 길쭉한 화면. 탑을 두 개씩 높이 쌓는다
@@ -164,9 +158,7 @@ export class PachinkoView {
   private _basket = this._weave();
   private _glass = this._pane();
   private _machine = canvasOf(1, 1);
-  private _machineKey = '';
-  private _lowArt = canvasOf(1, 1);
-  private _lowKey: { pegs: unknown; sl: number } = { pegs: null, sl: 0 };
+  private _drawn: { pegs: unknown; sl: number } = { pegs: null, sl: 0 };
 
   constructor(
     private _sim: PachinkoSim,
@@ -190,7 +182,7 @@ export class PachinkoView {
   private _mind(top: Catcher) {
     let mind = this._minds.get(top);
     if (!mind) {
-      mind = { got: -9, streak: 0, crouch: -9, cheer: -9, smack: -9, face: 'smile', until: 0 };
+      mind = { got: -9, streak: 0, crouch: -9, cheer: -9, smack: -9, beat: 0, left: false, face: 'smile', until: 0 };
       this._minds.set(top, mind);
     }
     return mind;
@@ -215,28 +207,21 @@ export class PachinkoView {
         this._loud();
         for (const top of this._sim.tops) this._mind(top).got = this._clock;
         break;
-      case 'current':
-        if (this._gold) break; // 그친 뒤 마저 잠기는 구슬이 낸 것
-        for (const it of this._currents) it.end = Math.min(it.end, this._clock + 0.3);
-        // 오른쪽 끝을 넘는 물살은 넘은 만큼 왼쪽 끝에도 그린다.
-        for (const by of event.to < this._sim.slots ? [0] : [0, this._sim.slots]) {
-          const from = Math.max(0, event.from - by);
-          const to = Math.min(this._sim.slots - 1, event.to - by);
-          this._currents.push({ from, to, power: event.power, at: this._clock, end: Number.POSITIVE_INFINITY });
-        }
-        break;
       case 'ting':
         if (event.kind === 'bumper') this._sfx.thunk();
-        else this._sfx.ting(event.where === 'top' ? 0.05 : 0.08);
+        else this._sfx.ting(0.06);
         break;
       case 'catch':
         this._caught(event.top);
+        break;
+      case 'miss':
+        this._sfx.ting(0.1);
+        if (event.near && Math.random() < 0.5) this._feel(event.near, 'hurt', 0.35);
         break;
       case 'hush':
         this._gold = { since: this._clock };
         this._pings = 0;
         this._heart = 0.3;
-        this._currents = [];
         for (const mind of this._minds.values()) mind.until = 0;
         // 뚝 끊었다가 바로 되살리고, 배경 쪽만 낮춘 채 둔다.
         this._sfx.cut(true);
@@ -292,7 +277,7 @@ export class PachinkoView {
         this._sfx.heart();
         break;
       case 'extra':
-        // 물결에서 탑 위로 이미 떨어져 있으므로 바구니에서 다시 튀어나오지 않는다.
+        // 위에서 탑 위로 이미 떨어져 있으므로 바구니에서 다시 튀어나오지 않는다.
         this._stack(event.top, false, -9);
         this._sfx.tally(8, true);
         break;
@@ -343,9 +328,9 @@ export class PachinkoView {
     mind.got = this._clock;
     if (mind.streak >= 3) this._feel(top, 'joy', 0.7);
     this._sfx.catchNote();
-    // 바로 옆 칸이 받으면 가끔 주저앉는다.
+    // 바로 옆 사람이 받으면 가끔 주저앉는다.
     for (const other of this._sim.tops) {
-      if (other.state !== 'in' || Math.abs(other.slot - top.slot) !== 1 || other.hope > 0.3) continue;
+      if (other === top || Math.abs(other.x - top.x) > this._sim.pitch * 1.2 || other.hope > 0.3) continue;
       const it = this._mind(other);
       if (this._clock - it.crouch > 6 && Math.random() < 0.12) it.crouch = this._clock;
     }
@@ -381,11 +366,14 @@ export class PachinkoView {
     for (const top of sim.tops) {
       while (this._tower(top).value < top.shown) this._stack(top, false, this._clock);
     }
-    this._currents = this._currents.filter((it) => this._clock < it.end);
     const goal = this._gold && !sim.done ? (this._reveal < 0 ? 0.6 : 0.74) : 0;
     this._dim += (goal - this._dim) * (1 - Math.exp(-dt * 9));
     if (this._lift >= 0) this._lift += (this._liftTo - this._lift) * (1 - Math.exp(-dt * 5));
-    if (this._goal) this._now.sl += (this._goal - this._now.sl) * (1 - Math.exp(-dt * 6));
+    for (const top of sim.tops) {
+      const mind = this._mind(top);
+      mind.beat += Math.abs(top.vx) * dt * 0.28;
+      if (Math.abs(top.vx) > 12) mind.left = top.vx < 0;
+    }
     for (const gold of sim.golds) {
       if (gold.state !== 'fall' && gold.state !== 'rim') continue;
       let trail = this._trails.get(gold);
@@ -405,13 +393,6 @@ export class PachinkoView {
         this._sfx.heart();
       }
     }
-    this._sizzle -= dt;
-    if (this._sizzle <= 0 && !this._gold) {
-      this._sizzle = 0.08 + Math.random() * 0.05;
-      let hidden = 0;
-      for (const ball of sim.balls) if (ball.state === 'wave') hidden++;
-      if (hidden > 0) this._sfx.sizzle(clamp(hidden / 40));
-    }
   }
 
   // ---------------------------------------------------------------- 자리잡기
@@ -421,24 +402,12 @@ export class PachinkoView {
     this._long = height > width * 1.3;
     const head = 52 * ui;
     const names = 40 * ui; // 이름 두 줄
-    this._goal = Math.max(0.1, Math.min((width - 8 * ui) / sim.width, (height * 0.5 - names) / LOW));
-    const sl = this._now.sl || this._goal;
-    const low = LOW * sl + names;
-    const st = Math.max(0.1, Math.min((width - 12 * ui) / MACHINE_W, (height * 0.92 - head - low) / MACHINE_H));
-    const spare = height - head - low - MACHINE_H * st;
-    const wave = clamp(spare, height * 0.08, height * 0.14);
-    const top = head + Math.max(0, spare - wave) / 2;
-    const wt = top + MACHINE_H * st;
-    this._now = {
-      sl,
-      st,
-      lx: (width - sim.width * sl) / 2,
-      ly: wt + wave,
-      tx: (width - MACHINE_W * st) / 2 + 8 * st,
-      ty: top + ROOF * st,
-      wt,
-      wave,
-    };
+    const room = height - head - names;
+    // 시작 전에는 못판을 화면 모양에 맞춘다. 사람이 너무 커지지 않는 한에서 폭을 채운다.
+    const want = Math.max(0.1, Math.min((width - 12 * ui) / (Math.max(5, sim.slots) * PITCH), room / 310));
+    sim.fit((width - 12 * ui) / want, room / want);
+    const sl = Math.max(0.1, Math.min((width - 12 * ui) / sim.width, room / sim.tall));
+    this._now = { sl, lx: (width - sim.width * sl) / 2, ly: head + (room - sim.tall * sl) / 2 };
   }
 
   /** 시작 전 아래쪽 입력 칸이 이름표를 가리는 높이. 옆으로 비켜 서 있으면 0 */
@@ -448,11 +417,11 @@ export class PachinkoView {
     const px = width > 640 ? 0.5 : ui; // 화면의 1px. 넓은 화면은 반으로 줄여 그린다(rouletteRenderer.ts)
     const { lx, ly, sl } = this._now;
     if (box.top * px < height / 2 || box.right * px < lx) return 0;
-    return Math.max(0, ly + LOW * sl + 34 * ui - box.top * px);
+    return Math.max(0, ly + this._sim.tall * sl + 34 * ui - box.top * px);
   }
 
-  /** 아래 칸 좌표를 화면으로 */
-  private _low(x: number, y: number): Point {
+  /** 못판 좌표를 화면으로 */
+  private _at(x: number, y: number): Point {
     const { lx, ly, sl } = this._now;
     return { x: lx + x * sl, y: ly + y * sl };
   }
@@ -475,11 +444,8 @@ export class PachinkoView {
     if (this._lift < 0) this._lift = this._liftTo;
     ctx.translate(0, -this._lift);
     const clear = this._reveal < 0 ? 0 : clamp((this._clock - this._reveal) / CLEAR_TIME);
-    this._drawMachine(ctx);
-    this._drawBalls(ctx, true);
-    this._drawLowBoard(ctx, width, height, 1 - clear);
+    this._drawBoard(ctx, width, height, 1 - clear * 0.8);
     this._drawBalls(ctx, false);
-    this._drawWaves(ctx, width);
     const veil = (alpha: number) => {
       ctx.fillStyle = `rgba(4, 2, 12, ${alpha})`;
       ctx.fillRect(-width * 0.1, -height * 0.1, width * 1.2, height * 1.2);
@@ -494,6 +460,7 @@ export class PachinkoView {
     };
     // 동점을 가를 때는 동점자만 밝게
     sim.tops.filter((top) => !this._tie.includes(top)).forEach(unit);
+    this._drawBalls(ctx, true);
     if (this._tie.length) veil(0.6);
     this._tie.forEach(unit);
     this._drawExtra(ctx, squeeze);
@@ -511,158 +478,76 @@ export class PachinkoView {
     }
   }
 
-  /** 못판 바탕과 못은 배율이 바뀔 때만 다시 그린다. 범퍼와 바람개비만 매번 */
-  private _drawMachine(ctx: Ctx) {
-    const { st, tx, ty } = this._now;
-    const key = `${Math.round(st * 40)}|${this._sim.topPegs.length}`;
+  /** 못판 바탕과 못은 모양이 바뀔 때만 다시 그린다. 범퍼와 바람개비만 매번 */
+  private _drawBoard(ctx: Ctx, width: number, height: number, alpha: number) {
+    const { sl, lx, ly } = this._now;
+    const { pegs, width: wide, tall, k } = this._sim;
+    const floor = ly + tall * sl;
+    ctx.fillStyle = '#2a2050';
+    ctx.fillRect(0, floor, width, height); // 밀어 올려도 바닥이 이어지게 넉넉히
+    ctx.fillStyle = '#5a478f';
+    ctx.fillRect(0, floor, width, Math.max(1.5, 2 * sl));
     const [art, pen] = this._machine;
-    if (key !== this._machineKey) {
-      this._machineKey = key;
-      art.width = Math.ceil(MACHINE_W * st);
-      art.height = Math.ceil((MACHINE_H + 10) * st);
-      pen.setTransform(st, 0, 0, st, 8 * st, ROOF * st);
-      const right = TOP_W + RAIL;
+    const edge = 5 / sl; // 테두리는 화면에서 늘 같은 굵기
+    if (this._drawn.pegs !== pegs || Math.abs(this._drawn.sl - sl) > 0.01 * sl) {
+      this._drawn = { pegs, sl };
+      art.width = Math.ceil((wide + edge * 2) * sl);
+      art.height = Math.ceil((tall + edge) * sl);
+      pen.setTransform(sl, 0, 0, sl, edge * sl, edge * sl);
       const dome = (grow: number, color: string) => {
+        const r = CORNER * k + grow;
         pen.fillStyle = color;
         pen.beginPath();
-        pen.moveTo(-6 - grow, TOP_H + 10);
-        pen.lineTo(-6 - grow, 26);
-        pen.quadraticCurveTo(-6 - grow, -ROOF + 2 - grow, right / 2, -ROOF + 2 - grow);
-        pen.quadraticCurveTo(right + grow, -ROOF + 2 - grow, right + grow, 26);
-        pen.lineTo(right + grow, TOP_H + 10);
+        pen.moveTo(-grow, tall);
+        pen.lineTo(-grow, r - grow);
+        pen.arc(r - grow, r - grow, r, Math.PI, Math.PI * 1.5);
+        pen.arc(wide - r + grow, r - grow, r, Math.PI * 1.5, 0);
+        pen.lineTo(wide + grow, tall);
         pen.fill();
       };
-      dome(2, '#8a6bd1');
-      dome(0, '#5a478f');
-      dome(-5, '#241a44');
-      // 발사 레일
-      line(pen, [TOP_W + 6, TOP_H + 8, TOP_W + 6, 30, TOP_W - 16, 2], 2.4, '#8d91a3');
-      line(pen, [TOP_W + 16, TOP_H + 8, TOP_W + 16, 26, TOP_W - 8, -6], 2.4, '#8d91a3');
-      for (let i = 0; i < 9; i++) oval(pen, 14 + i * 34, -9 + Math.abs(i - 4) * 1.6, 2.2, 2.2, GOLD);
-      for (const { x, y } of this._sim.topPegs) {
-        oval(pen, x, y + 0.7, 2, 2, '#120d24');
-        oval(pen, x, y, 1.8, 1.8, '#d9b45a');
-        oval(pen, x - 0.5, y - 0.6, 0.7, 0.7, '#fff3c4');
+      dome(edge, '#8a6bd1');
+      dome(edge * 0.6, '#5a478f');
+      dome(0, '#1f1640');
+      for (const { x, y } of pegs) {
+        oval(pen, x, y + 0.7 * k, 2 * k, 2 * k, '#120d24');
+        oval(pen, x, y, 1.8 * k, 1.8 * k, '#d9b45a');
+        oval(pen, x - 0.5 * k, y - 0.6 * k, 0.7 * k, 0.7 * k, '#fff3c4');
       }
     }
-    ctx.drawImage(art, tx - 8 * st, ty - ROOF * st);
     ctx.save();
-    ctx.translate(tx, ty);
-    ctx.scale(st, st);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(art, lx - edge * sl, ly - edge * sl);
+    ctx.translate(lx, ly);
+    ctx.scale(sl, sl);
     for (const { x, y, r, hit } of this._sim.bumpers) {
       const pop = Math.max(0, 1 - hit / 0.18);
-      const k = 1 + pop * 0.22;
-      oval(ctx, x, y, r * k, r * k, '#33262b');
-      oval(ctx, x, y, r * k - 1.4, r * k - 1.4, pop > 0.3 ? '#fff3b0' : '#ff6b6b');
+      const big = r * (1 + pop * 0.22);
+      oval(ctx, x, y, big, big, '#33262b');
+      oval(ctx, x, y, big - 1.4 * k, big - 1.4 * k, pop > 0.3 ? '#fff3b0' : '#ff6b6b');
       oval(ctx, x, y, r * 0.45, r * 0.45, '#ffd23f');
     }
     for (const { x, y, r, angle } of this._sim.wheels) {
       for (const turn of [angle, angle + Math.PI / 2]) {
         const dx = Math.cos(turn) * r;
         const dy = Math.sin(turn) * r;
-        line(ctx, [x - dx, y - dy, x + dx, y + dy], 4, '#33262b');
-        line(ctx, [x - dx, y - dy, x + dx, y + dy], 2.2, '#4ecb8f');
+        line(ctx, [x - dx, y - dy, x + dx, y + dy], 4 * k, '#33262b');
+        line(ctx, [x - dx, y - dy, x + dx, y + dy], 2.2 * k, '#4ecb8f');
       }
-      oval(ctx, x, y, 2.6, 2.6, '#f4f8ff');
+      oval(ctx, x, y, 2.6 * k, 2.6 * k, '#f4f8ff');
     }
     ctx.restore();
   }
 
-  /** 위(못판) 또는 아래(칸) 구슬 */
-  private _drawBalls(ctx: Ctx, top: boolean) {
-    const { sl, st, lx, ly, tx, ty } = this._now;
-    const k = top ? st : sl;
-    const x0 = top ? tx : lx;
-    const y0 = top ? ty : ly;
-    const size = Math.max(3, BALL * 2.5 * k);
-    for (const ball of this._sim.balls) {
-      if (top ? ball.state !== 'top' : ball.state !== 'low' && ball.state !== 'miss') continue;
-      if (ball.state === 'miss') ctx.globalAlpha = 0.45;
-      ctx.drawImage(this._silver, x0 + ball.x * k - size / 2, y0 + ball.y * k - size / 2, size, size);
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  private _drawLowBoard(ctx: Ctx, width: number, height: number, pegAlpha: number) {
+  /** 놓친 구슬은 사람들 앞에서 바닥에 튄다 */
+  private _drawBalls(ctx: Ctx, missed: boolean) {
     const { sl, lx, ly } = this._now;
-    const { pegs, width: wide, slots, pitch } = this._sim;
-    const floor = ly + LOW * sl;
-    ctx.fillStyle = '#2a2050';
-    ctx.fillRect(0, floor, width, height); // 밀어 올려도 바닥이 이어지게 넉넉히
-    ctx.fillStyle = '#5a478f';
-    ctx.fillRect(0, floor, width, Math.max(1.5, 2 * sl));
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
-    for (let i = 0; i <= slots; i++) ctx.fillRect(lx + i * pitch * sl - 0.5, floor - 30 * sl, 1, 30 * sl);
-    const [art, pen] = this._lowArt;
-    const key = this._lowKey;
-    // 당겨 서는 동안에는 그려 둔 것을 늘여 쓰고, 멈추면 다시 그린다.
-    if (key.pegs !== pegs || (Math.abs(key.sl - sl) > 0.03 * sl && Math.abs(this._goal - sl) < 0.02 * sl)) {
-      this._lowKey = { pegs, sl };
-      art.width = Math.ceil((wide + 8) * sl);
-      art.height = Math.ceil(MOUTH * sl);
-      pen.setTransform(sl, 0, 0, sl, 4 * sl, 0);
-      for (const { x, y } of pegs) {
-        oval(pen, x, y + 0.6, 1.7, 1.7, '#000000');
-        oval(pen, x, y, 1.5, 1.5, '#8f86c4');
-      }
+    const size = Math.max(3, BALL * 2.5 * this._sim.k * sl);
+    for (const ball of this._sim.balls) {
+      if ((ball.state === 'miss') !== missed) continue;
+      if (missed) ctx.globalAlpha = clamp((0.9 - ball.age) * 3) * 0.8;
+      ctx.drawImage(this._silver, lx + ball.x * sl - size / 2, ly + ball.y * sl - size / 2, size, size);
     }
-    const k = sl / this._lowKey.sl;
-    ctx.globalAlpha = pegAlpha;
-    ctx.drawImage(art, lx - 4 * sl, ly, art.width * k, art.height * k);
     ctx.globalAlpha = 1;
-  }
-
-  // 만화의 생략 물결. 화면 폭을 다 덮고 위아래가 모두 물결 모양이다.
-  private _drawWaves(ctx: Ctx, width: number) {
-    const { wt, wave, sl, lx } = this._now;
-    const { pitch } = this._sim;
-    const t = this._clock;
-    const amp = Math.min(wave * 0.14, sl * 6);
-    const step = Math.max(8, width / 64);
-    // 물살이 몰리는 곳은 아래로 불룩해진다.
-    const swell = (x: number) => {
-      let most = 0;
-      for (const { from, to, at, end } of this._currents) {
-        const inside = Math.min(x - (lx + from * pitch * sl), lx + (to + 1) * pitch * sl - x);
-        const k = clamp(inside / (pitch * sl * 0.6) + 0.5);
-        most = Math.max(most, k * k * (3 - 2 * k) * clamp((t - at) * 5) * clamp((end - t) / 0.3));
-      }
-      return most;
-    };
-    const layers = [
-      { color: '#24306e', edge: '#4f63b8', speed: -22, long: 88, grow: 1.25, lift: 0 },
-      { color: '#2f4a94', edge: '#8fb2ff', speed: 34, long: 62, grow: 0.8, lift: 0.14 },
-    ];
-    for (const { color, edge, speed, long, grow, lift } of layers) {
-      const bend = (x: number, shift: number) => Math.sin(((x + t * speed) / long) * Math.PI * 2 + shift) * amp * grow;
-      const top: number[] = [];
-      const bottom: number[] = [];
-      for (let x = -step; x <= width + step * 2; x += step) {
-        top.push(x, wt + wave * lift + bend(x, 0));
-        bottom.push(x, wt + wave * (1 - lift) + bend(x, 2) + swell(x) * Math.min(wave * 0.25, sl * 18));
-      }
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      for (let i = 0; i < top.length; i += 2) ctx.lineTo(top[i], top[i + 1]);
-      for (let i = bottom.length - 2; i >= 0; i -= 2) ctx.lineTo(bottom[i], bottom[i + 1]);
-      ctx.fill();
-      // 물살이 몰리는 곳은 앞 물결이 그 모양대로 밝아진다.
-      if (lift)
-        for (const { from, to, power, at, end } of this._currents) {
-          const shine = clamp((t - at) * 5) * clamp((end - t) / 0.3) * (0.18 + power * 0.14);
-          const x0 = lx + (from - 0.6) * pitch * sl;
-          const x1 = lx + (to + 1.6) * pitch * sl;
-          const glow = ctx.createLinearGradient(x0, 0, x1, 0);
-          glow.addColorStop(0, 'rgba(150, 215, 255, 0)');
-          glow.addColorStop(0.3, `rgba(150, 215, 255, ${shine})`);
-          glow.addColorStop(0.7, `rgba(150, 215, 255, ${shine})`);
-          glow.addColorStop(1, 'rgba(150, 215, 255, 0)');
-          ctx.fillStyle = glow;
-          ctx.fill();
-        }
-      line(ctx, top, 2, edge);
-      line(ctx, bottom, 2.5, edge);
-    }
   }
 
   /** 바구니 옆모습. 주둥이가 y=0 이고 배가 불룩하다 */
@@ -755,7 +640,7 @@ export class PachinkoView {
     const { sl } = this._now;
     const t = this._clock;
     const mind = this._mind(top);
-    const foot = this._low(top.x, LOW);
+    const foot = this._at(top.x, sim.tall);
     const rank = this._ranks.get(top);
     const happy = rank !== undefined && this._face(top, mind) === 'joy';
     let up = 0;
@@ -765,7 +650,11 @@ export class PachinkoView {
     const beat = Math.sin(t * 5.5 + phase) * 0.7;
     let tall = 1 + Math.sin(t * 7 + phase) * 0.045;
     let dx = 0;
-    let lean = 0;
+    // 달릴 때는 가는 쪽으로 몸이 쏠린다.
+    const pace = Math.min(1, Math.abs(top.vx) / 60);
+    const running = pace > 0.2 && !sim.still;
+    let lean = running ? Math.sign(top.vx) * pace * 0.2 : 0;
+    if (running) up += Math.abs(Math.sin(mind.beat)) * 1.6;
     // 까치발
     tall += top.hope * 0.13;
     up += top.hope * 2.5;
@@ -782,7 +671,7 @@ export class PachinkoView {
     if (this._gold && this._reveal < 0) {
       const gold = sim.golds.find((it) => it.state === 'fall' || it.state === 'rim');
       if (gold) {
-        const near = clamp(1 - Math.hypot(gold.x - top.x, gold.y - MOUTH) / 110);
+        const near = clamp(1 - Math.hypot(gold.x - top.x, gold.y - sim.mouth) / 110);
         lean += clamp((gold.x - top.x) / 90, -1, 1) * 0.16;
         tall += 0.04 + near * 0.12;
         up += near * 3;
@@ -811,7 +700,10 @@ export class PachinkoView {
     ctx.transform(1, 0, -lean, 1, 0, 0);
     // 넓이는 그대로
     ctx.scale(1 / Math.sqrt(tall), tall);
-    drawLegs(ctx, null, look.dark);
+    ctx.save();
+    if (running && mind.left) ctx.scale(-1, 1);
+    drawLegs(ctx, running ? mind.beat : null, look.dark);
+    ctx.restore();
     drawBody(ctx, 'lift', beat, look, false);
     // 바구니. 머리 위라 얼굴을 가리지 않는다. 투명해진 뒤에는 탑이 곧게 서야 하므로 흔들지 않는다.
     const still = this._reveal >= 0;
@@ -862,7 +754,7 @@ export class PachinkoView {
       const flat = Math.ceil((top.count + 2) / 3) * BEAD + top.gold * BIG;
       most = Math.max(most, this._long ? this._heap(scoreOf(top) + 1) : flat);
     }
-    const room = ly + (MOUTH - 4) * sl - this._ceiling(ui) - 36 * ui; // 36 은 숫자 자리
+    const room = ly + (this._sim.mouth - 4) * sl - this._ceiling(ui) - 36 * ui; // 36 은 숫자 자리
     return clamp(room / (most * sl), 0.05, 1);
   }
 
@@ -934,12 +826,12 @@ export class PachinkoView {
     if (!extra) return;
     const mouth = this._mouths.get(extra.top);
     if (!mouth) return;
-    const { sl, wt, wave } = this._now;
+    const { sl } = this._now;
     const k = clamp(extra.t);
     const tied = this._tie.length ? this._tie : [extra.top];
     const middle = tied.reduce((sum, top) => sum + (this._mouths.get(top)?.x ?? mouth.x), 0) / tied.length;
     const end = mouth.y - 3 * sl - (this._high(extra.top) + BEAD / 2) * sl * squeeze;
-    const from = Math.min(wt + wave, end - 60 * sl);
+    const from = end - 110 * sl;
     const size = Math.max(9, BEAD * 1.6 * sl);
     ctx.drawImage(this._silver, lerp(middle, mouth.x, k * k) - size / 2, lerp(from, end, k * k) - size / 2, size, size);
   }
@@ -961,10 +853,12 @@ export class PachinkoView {
   private _drawName(ctx: Ctx, top: Catcher, foot: Point, ui: number) {
     const { sl } = this._now;
     const col = this._sim.pitch * sl;
-    const narrow = col < 46 * ui;
+    // 뛰어다니는 동안에는 뭉치기 쉬우므로 늘 두 줄로 나눈다.
+    const mixed = !this._sim.still && (this._sim.phase === 'pour' || this._sim.phase === 'gold');
+    const narrow = mixed || col < 46 * ui;
     const size = clamp(sl * 7, 10 * ui, 15 * ui);
     const y = foot.y + size * 0.75 + (narrow && top.slot % 2 ? size * 1.1 : 0);
-    const room = (narrow ? col * 1.9 : col) - 2;
+    const room = Math.min(narrow ? col * 1.9 : col, mixed ? 34 * sl : Number.POSITIVE_INFINITY) - 2;
     this._text(ctx, top.name, foot.x, y, size, top.dummy ? '#c3c7d2' : '#ffffff', room);
   }
 
@@ -972,19 +866,19 @@ export class PachinkoView {
 
   private _drawGolds(ctx: Ctx) {
     const { sl } = this._now;
-    const size = Math.max(20, GOLD_BALL * 6.5 * sl); // 빛무리까지
+    const size = Math.max(20, GOLD_BALL * 6.5 * this._sim.k * sl); // 빛무리까지
     for (const gold of this._sim.golds) {
       if (gold.state !== 'fall' && gold.state !== 'rim') continue;
       const trail = this._trails.get(gold) ?? [];
       trail.forEach(({ x, y }, i) => {
         const k = (i + 1) / (trail.length + 1);
-        const at = this._low(x, y);
+        const at = this._at(x, y);
         const s = size * (0.25 + k * 0.45);
         ctx.globalAlpha = k * 0.6;
         ctx.drawImage(this._golden, at.x - s / 2, at.y - s / 2, s, s);
       });
       ctx.globalAlpha = 1;
-      const at = this._low(gold.x, gold.y);
+      const at = this._at(gold.x, gold.y);
       ctx.drawImage(this._golden, at.x - size / 2, at.y - size / 2, size, size);
     }
   }

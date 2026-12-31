@@ -183,7 +183,7 @@
     const teams = duel ? null : isMatchMode() ? getTeams() : null;
     const racers = duel ? duel.aRacers : teams ? teams.racers : isSeatMode() ? plan.racers : plan.everyone;
     const hues = duel ? duel.aHues : teams ? teams.hues : isSeatMode() ? plan.racerHues : plan.everyoneHues;
-    window.roulette.setGame(isDuel() ? 'marble' : gameMode, Number(document.querySelector('#in_dummies').value));
+    window.roulette.setGame(isDuel() ? 'marble' : gameMode, Number(document.querySelector('#in_dummies').value), gameStill);
     document.documentElement.classList.toggle('battle', isBattle());
     // 옆 메뉴의 모습이 게임마다 다르다.
     // 폭탄 돌리기와 구슬 받기는 옆 메뉴가 아직 없어 팽이 것을 빌려 쓴다.
@@ -295,6 +295,7 @@
   const isDuel = () => activeTab === 'duel';
   // 첫 화면에서 고른 게임: marble(핀볼), battle(배틀로얄, 팽이), hole(구슬치기), race(경주), bomb(폭탄 돌리기), pachinko(구슬 받기). 두 판을 나란히 굴리는 듀얼은 핀볼로만 한다.
   let gameMode = 'marble';
+  let gameStill = false; // 구슬 받기의 고정 모드. 제자리에 서서 받는다
   const isBattle = () => gameMode !== 'marble' && !isDuel();
   const engineB = () => window.rouletteB;
   const engineBReady = () => !!(window.rouletteB && window.rouletteB.isReady);
@@ -310,6 +311,7 @@
     modeScreen.querySelectorAll('[data-mode]').forEach((card) =>
       card.addEventListener('click', () => {
         gameMode = card.dataset.mode;
+        gameStill = 'still' in card.dataset;
         modeScreen.close();
         if (gameMode !== 'marble' && isDuel()) {
           // 준비가 끝나기 전이면 탭 클릭은 듣는 곳이 없으므로 값도 바꿔 둔다.
@@ -1368,18 +1370,21 @@
       <span>터지기 전에 옆 사람에게</span>
       <em>최대 20명 (꽝 포함)</em>
     </button>
-    <button type="button" class="mode-card" data-mode="pachinko">
+    <div class="mode-card" role="group" aria-label="구슬 받기">
       <svg viewBox="0 0 120 80" aria-hidden="true">
         <g fill="#6f8fd6"><circle cx="34" cy="14" r="2.5" /><circle cx="52" cy="14" r="2.5" /><circle cx="70" cy="14" r="2.5" /><circle cx="88" cy="14" r="2.5" /><circle cx="43" cy="24" r="2.5" /><circle cx="61" cy="24" r="2.5" /><circle cx="79" cy="24" r="2.5" /></g>
-        <path d="M6 36q9-8 18 0t18 0 18 0 18 0 18 0 18 0" stroke="#6f8fd6" stroke-width="5" stroke-linecap="round" />
-        <circle cx="61" cy="47" r="5" fill="#ffd166" />
+        <g fill="#6f8fd6"><circle cx="34" cy="34" r="2.5" /><circle cx="52" cy="34" r="2.5" /><circle cx="70" cy="34" r="2.5" /><circle cx="88" cy="34" r="2.5" /></g>
+        <circle cx="61" cy="44" r="5" fill="#ffd166" />
         <circle cx="26" cy="70" r="8" fill="#4ecb8f" /><circle cx="61" cy="70" r="8" fill="#ff6b6b" /><circle cx="96" cy="70" r="8" fill="#6f8fd6" />
         <path d="M17 52h18l-3 9H20zM52 55h18l-3 8H55zM87 52h18l-3 9H90z" fill="#c79a34" />
       </svg>
       <strong>구슬 받기</strong>
-      <span>제발 나한테 와라</span>
+      <div class="mode-picks">
+        <button type="button" data-mode="pachinko">뛰어다니기</button>
+        <button type="button" data-mode="pachinko" data-still>고정</button>
+      </div>
       <em>최대 20명 (꽝 포함)</em>
-    </button>
+    </div>
   </div>
 </dialog>
 <div id="dock" class="dock">

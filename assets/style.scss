@@ -1848,6 +1848,39 @@ canvas:nth-of-type(2) {
   }
 }
 
+// 한 게임 안에서 방식을 고르는 카드. 카드가 아니라 안의 단추를 누른다
+div.mode-card {
+  cursor: default;
+}
+
+.mode-picks {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  max-width: 230px;
+
+  button {
+    flex: 1 1 auto;
+    padding: 7px 4px;
+    border: 2px solid var(--memo-accent);
+    border-radius: 9px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--memo-accent);
+      color: var(--memo-bg);
+      outline: none;
+    }
+  }
+}
+
 @media (max-width: 750px) {
   .mode-screen {
     padding: 16px;
@@ -1881,6 +1914,10 @@ canvas:nth-of-type(2) {
       text-align: center;
     }
   }
+
+  .mode-picks button {
+    font-size: 13px;
+  }
 }
 
 // 눕힌 폰처럼 낮은 창
@@ -1906,6 +1943,10 @@ canvas:nth-of-type(2) {
     em {
       margin-top: 0;
     }
+  }
+
+  .mode-picks button {
+    padding: 2px 4px;
   }
 }
 
