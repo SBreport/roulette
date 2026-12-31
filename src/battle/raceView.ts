@@ -55,6 +55,7 @@ const TILT = Math.PI / 6; // 길이 기우는 각도
 const SAVOR = 2.2; // 골인한 뒤 결과를 띄우기까지
 const VIEW_W = 380; // 좁은 화면에서도 앞뒤로 이만큼은 보인다
 const FAR = 0.7; // 가장 물러났을 때의 배율
+const FAR_TALL = 0.9; // 폰처럼 길쭉한 화면에서는 덜 물러나 길과 사람을 크게 둔다
 const GOLD = '#ffd23f';
 const HOST = '해설자';
 const RIDE_LIFT = { none: 0, dino: 10, train: 30, prop: 0, held: 0, lifted: 0, back: 0, ball: 0 }; // 탈것 위에 앉은 높이
@@ -150,6 +151,8 @@ export class RaceView {
   private _x = 60;
   private _span = VIEW_W; // 화면에 담긴 길의 너비
   private _spot = { on: 0, x: 0, y: 0 }; // 싸우는 둘만 밝게 비추는 정도와 자리
+  private _long = false; // 폰처럼 길쭉한 화면
+  private _sink = 0; // 길쭉한 화면에서 해설 칸이 맨 아래로 내려간 정도 0~1
   private _tall = VIEW_H; // 확대하지 않았을 때 화면에 담기는 높이
   private _y = 0;
   private _zoom = 1.25;
@@ -170,7 +173,6 @@ export class RaceView {
   private _queue: Said[] = []; // 아직 말하지 못한 해설
   private _rise = 0; // 밀려 올라가는 중이면 1 에서 0 으로
   private _count = { n: 3, life: 0 };
-  private _crown = { x: 0, y: 0, pop: 0 };
   private _cheer = 0;
   private _moves = new Map<Runner, Move>();
   private _title: { text: string; age: number; color: string } | null = null; // 비기의 이름
@@ -348,7 +350,10 @@ export class RaceView {
         break;
       case 'aim': {
         const { top, from, to } = event;
-        const zoom = Math.max(FAR, Math.min(1.35, (this._span * this._zoom) / (to - from + 210)));
+        const zoom = Math.max(
+          this._long ? FAR_TALL : FAR,
+          Math.min(1.35, (this._span * this._zoom) / (to - from + 210))
+        );
         // 이름이 걷히는 순간 바로 넓은 화면으로 바꾼다. 천천히 물러나면 베는 사람이 화면 밖에 있다.
         this._look = { x: (from + to) / 2, y: top.y, zoom, left: 2.4, level: 4 };
         Object.assign(this, { _x: (from + to) / 2, _y: top.y, _zoom: zoom });
@@ -605,8 +610,7 @@ export class RaceView {
         this._title = { text: '골인!', age: 0, color: GOLD };
         break;
       case 'lead':
-        // 왕관과 순위판이 먼저 알려 주므로, 크게 떠드는 것은 마지막 직선에서만.
-        this._crown.pop = 1;
+        // 순위판이 먼저 알려 주므로, 크게 떠드는 것은 마지막 직선에서만.
         if (event.level < 3) break;
         this._sfx.crown(3);
         this._sfx.cheer(0.6);
@@ -850,7 +854,6 @@ export class RaceView {
       else this._burst(top.x - 6, top.y, 8, 2, ART_COLORS[id], 50);
     }
     this._cheer = fade(this._cheer, 0.6);
-    this._crown.pop = fade(this._crown.pop, 2.5);
     if (sim.done) this._doneFor += dt;
     const slow = dt * sim.slow;
     this._pops.forEach((pop) => (pop.age += dt));
@@ -971,6 +974,7 @@ export class RaceView {
   // 평소에는 앞쪽 무리를, 사건이 터지면 그 사람을, 결승선에서는 당첨을 다투는 둘을 비춘다.
   private _film(dt: number) {
     const sim = this._sim;
+    this._sink += ((sim.running || sim.done ? 1 : 0) - this._sink) * Math.min(1, dt * 3);
     if (this._look) {
       this._look.left -= dt;
       if (this._look.top)
@@ -998,7 +1002,7 @@ export class RaceView {
       const full = this._span * this._zoom;
       const lead = rest[0].x;
       const tail = rest[rest.length - 1].x;
-      const zoom = Math.max(FAR, Math.min(1.15, this._tall / 285, full / (lead - tail + 130)));
+      const zoom = Math.max(this._long ? FAR_TALL : FAR, Math.min(1.15, this._tall / 285, full / (lead - tail + 130)));
       const wide = full / zoom;
       // 자막 글자가 왼쪽에서 시작하므로 무리도 그 바로 위에 둔다. 카메라가 늦게 따라가는 만큼 앞서 잡는다.
       const chase = wide * 0.07 * Math.min(1, sim.time);
@@ -1020,14 +1024,6 @@ export class RaceView {
     const ease = Math.min(1, dt * (this._look || sim.duel ? 5 : 4));
     this._x += (aim.x - this._x) * ease;
     this._y += (aim.y - this._y) * ease;
-    const [lead] = sim.order;
-    if (lead) {
-      const hop = Math.min(1, dt * 12);
-      // 함께 달려야 뒤로 처져 뒷사람 얼굴을 가리지 않는다.
-      this._crown.x += lead.vx * dt;
-      this._crown.x += (lead.x - this._crown.x) * (sim.time < 0 ? 1 : hop);
-      this._crown.y += (lead.y - lead.z - this._crown.y) * hop;
-    }
   }
 
   // ---------------------------------------------------------------- 그리기
@@ -1041,6 +1037,7 @@ export class RaceView {
     const vh = full.h / zoom;
     this._span = vw;
     this._tall = tall;
+    this._long = height > width * 1.3;
     const jitter = this._sim.duel ? 0 : this._shake * 4;
     const left = this._x - vw / 2 + Math.sin(this._clock * 71) * jitter;
     // 길의 아래쪽 끝은 늘 해설 칸 바로 위에 둔다. 다가갈 때만 그 사람이 가운데로 온다.
@@ -1967,7 +1964,6 @@ export class RaceView {
       this._shadow(ctx, sim.planet.x, y, 8 + 34 * (1 - k));
       put(ctx, this._planetArt, sim.planet.x - 190 * k - 32, y - 260 * k - 58);
     }
-    if (sim.running && sim.time > 0 && sim.finished === 0) this._drawCrown(ctx);
   }
 
   private _drawShot(ctx: Ctx, shot: Shot, floor: number) {
@@ -2080,37 +2076,6 @@ export class RaceView {
     if (top.ride !== 'prop') return RIDE_LIFT[top.ride ?? 'none'];
     const prop = this._sim.props.find((item) => item.target === top && item.step === 'ride');
     return prop ? thingArt(prop.thing).height * 0.6 : 0;
-  }
-
-  private _drawCrown(ctx: Ctx) {
-    // 1위 앞은 늘 비어 있으므로 머리 오른쪽에 둔다.
-    const [lead] = this._sim.order;
-    const x = this._crown.x + (lead?.mood?.kind === 'giant' ? 38 : 20);
-    const ride = lead ? this._lift(lead) + (lead.mood?.kind === 'giant' ? 24 : 0) : 0;
-    const y = ROAD + this._crown.y - 29 - ride - this._crown.pop * 8 + Math.sin(this._clock * 6);
-    const crown = [
-      x - 6.5,
-      y + 7,
-      x - 7.5,
-      y - 1,
-      x - 3.5,
-      y + 2.5,
-      x,
-      y - 3,
-      x + 3.5,
-      y + 2.5,
-      x + 7.5,
-      y - 1,
-      x + 6.5,
-      y + 7,
-      x - 6.5,
-      y + 7,
-    ];
-    line(ctx, crown, 2.4, INK);
-    ctx.fillStyle = GOLD;
-    ctx.fill();
-    line(ctx, crown, 0.6, GOLD);
-    oval(ctx, x, y + 4, 1.5, 1.5, '#e0202e');
   }
 
   private _drawRunner(ctx: Ctx, top: Runner, x: number, y: number) {
@@ -2560,12 +2525,19 @@ export class RaceView {
     });
   }
 
-  // 해설 칸의 자리. 영화 자막처럼 달리는 사람들 바로 아래 가운데다. 폰처럼 길쭉한 화면에서는 길과 함께 위로 올라온다.
+  // 해설 칸의 자리. 영화 자막처럼 달리는 사람들 바로 아래 가운데다. 폰처럼 길쭉한 화면에서는
+  // 출발 전에만 이름 입력칸 위로 올라와 있다가, 달리기 시작하면 맨 아래로 내려간다.
   private _deskArea(width: number, height: number) {
     const { size } = this._boardArea(width, height);
     const w = Math.min(width * 0.94, size * 31);
     const h = size * 5.4;
-    return { size, w, h, x: (width - w) / 2, y: height * (height > width * 1.3 ? 0.72 : 0.955) - h };
+    return {
+      size,
+      w,
+      h,
+      x: (width - w) / 2,
+      y: height * (height > width * 1.3 ? 0.72 + 0.21 * this._sink : 0.955) - h,
+    };
   }
 
   // 오른쪽 위 순위판의 자리

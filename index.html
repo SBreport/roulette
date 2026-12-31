@@ -186,8 +186,8 @@
     window.roulette.setGame(isDuel() ? 'marble' : gameMode, Number(document.querySelector('#in_dummies').value));
     document.documentElement.classList.toggle('battle', isBattle());
     // 옆 메뉴의 모습이 게임마다 다르다.
-    // 폭탄 돌리기는 옆 메뉴가 아직 없어 팽이 것을 빌려 쓴다.
-    document.documentElement.classList.toggle('spin', isBattle() && (gameMode === 'battle' || gameMode === 'bomb'));
+    // 폭탄 돌리기와 구슬 받기는 옆 메뉴가 아직 없어 팽이 것을 빌려 쓴다.
+    document.documentElement.classList.toggle('spin', isBattle() && ['battle', 'bomb', 'pachinko'].includes(gameMode));
     document.documentElement.classList.toggle('hole', isBattle() && gameMode === 'hole');
     document.documentElement.classList.toggle('race', isBattle() && gameMode === 'race');
     window.roulette.setMarbles(racers, hues);
@@ -293,7 +293,7 @@
   // 매칭(한 판)과 듀얼(두 판)은 짝 짓는 규칙이 같다. 구슬을 어느 판에 두느냐만 다르다.
   const isMatchMode = () => activeTab === 'match' || activeTab === 'duel';
   const isDuel = () => activeTab === 'duel';
-  // 첫 화면에서 고른 게임: marble(핀볼), battle(배틀로얄, 팽이), hole(구슬치기), race(경주), bomb(폭탄 돌리기). 두 판을 나란히 굴리는 듀얼은 핀볼로만 한다.
+  // 첫 화면에서 고른 게임: marble(핀볼), battle(배틀로얄, 팽이), hole(구슬치기), race(경주), bomb(폭탄 돌리기), pachinko(구슬 받기). 두 판을 나란히 굴리는 듀얼은 핀볼로만 한다.
   let gameMode = 'marble';
   const isBattle = () => gameMode !== 'marble' && !isDuel();
   const engineB = () => window.rouletteB;
@@ -983,9 +983,9 @@
     };
     document.addEventListener('names-ready', renderFaces);
     document.addEventListener('avatar-ready', renderFaces);
-    // 팽이와 구슬치기에서 빠진 사람은 명단의 불이 꺼진다. 경주의 finish 는 골인이라 끄지 않는다.
+    // 팽이와 구슬치기에서 빠진 사람은 명단의 불이 꺼진다. 경주와 구슬 받기의 finish 는 골인이라 끄지 않는다.
     window.roulette.addEventListener('finish', (e) => {
-      if (gameMode === 'race') return;
+      if (gameMode === 'race' || gameMode === 'pachinko') return;
       const face = [...rosterFaces.children].find(
         (item) => item.textContent === e.detail.name && !item.classList.contains('out')
       );
@@ -1366,6 +1366,18 @@
       </svg>
       <strong>폭탄 돌리기</strong>
       <span>터지기 전에 옆 사람에게</span>
+      <em>최대 20명 (꽝 포함)</em>
+    </button>
+    <button type="button" class="mode-card" data-mode="pachinko">
+      <svg viewBox="0 0 120 80" aria-hidden="true">
+        <g fill="#6f8fd6"><circle cx="34" cy="14" r="2.5" /><circle cx="52" cy="14" r="2.5" /><circle cx="70" cy="14" r="2.5" /><circle cx="88" cy="14" r="2.5" /><circle cx="43" cy="24" r="2.5" /><circle cx="61" cy="24" r="2.5" /><circle cx="79" cy="24" r="2.5" /></g>
+        <path d="M6 36q9-8 18 0t18 0 18 0 18 0 18 0 18 0" stroke="#6f8fd6" stroke-width="5" stroke-linecap="round" />
+        <circle cx="61" cy="47" r="5" fill="#ffd166" />
+        <circle cx="26" cy="70" r="8" fill="#4ecb8f" /><circle cx="61" cy="70" r="8" fill="#ff6b6b" /><circle cx="96" cy="70" r="8" fill="#6f8fd6" />
+        <path d="M17 52h18l-3 9H20zM52 55h18l-3 8H55zM87 52h18l-3 9H90z" fill="#c79a34" />
+      </svg>
+      <strong>구슬 받기</strong>
+      <span>제발 나한테 와라</span>
       <em>최대 20명 (꽝 포함)</em>
     </button>
   </div>

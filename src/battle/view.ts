@@ -7,6 +7,7 @@ import { type BattleEvent, type BattleSim, BLAST_RADIUS, CAST_TIME, LIP_TIP, typ
 
 // 비스듬히 내려다보는 각도. 세로를 이만큼 눌러 그린다.
 const TILT = 0.7;
+const TILT_TALL = 0.9; // 폰처럼 길쭉한 화면에서는 판을 덜 눕혀 위아래를 채운다
 
 type Spark = {
   x: number;
@@ -70,6 +71,7 @@ export class BattleView {
   protected _camX = 0;
   protected _camY = 0;
   protected _view = 11.5;
+  private _lean = TILT; // 지금 화면에서 판을 눕힌 정도
   protected _shownRadius = 10;
   protected _fallen: { radius: number; life: number } | null = null;
   protected _doneFor = 0;
@@ -193,7 +195,7 @@ export class BattleView {
     if (this._jolt && JOLTS[this._jolt.kind].level >= JOLTS[kind].level) return;
     if (kind === 'tap' && this._rumble > 0.1) return;
     const dist = Math.hypot(dx, dy) || 1;
-    this._jolt = { kind, age: 0, dx: dx / dist, dy: (dy / dist) * TILT };
+    this._jolt = { kind, age: 0, dx: dx / dist, dy: (dy / dist) * this._lean };
   }
 
   protected _shakeOffset(): { x: number; y: number } {
@@ -376,7 +378,7 @@ export class BattleView {
   protected _aim(focus: Top | null): { view: number; x: number; y: number; speed?: number } {
     const sim = this._sim;
     // 판이 좁아지는 만큼 카메라도 다가간다. 확대할 때도 누가 와서 부딪히는지는 보이게 판 쪽을 함께 담는다.
-    const wide = Math.max(sim.radius * 1.22 + 0.6, 3.6);
+    const wide = Math.max(sim.radius * (this._lean > TILT ? 1.12 : 1.22) + 0.6, 3.6);
     const close = Math.min(wide, Math.max(3.4, (focus?.r ?? 1) * 3.8));
     return focus ? { view: close, x: focus.x * 0.85, y: focus.y * 0.85 } : { view: wide, x: 0, y: 0 };
   }
@@ -391,13 +393,14 @@ export class BattleView {
   ) {
     const dark = theme.background === 'black';
     const sim = this._sim;
-    const scale = Math.min(width / 2, height / 2 / TILT / 1.12) / this._view;
+    this._lean = height > width * 1.3 ? TILT_TALL : TILT;
+    const scale = Math.min(width / 2, height / 2 / this._lean / 1.12) / this._view;
     const shake = this._shakeOffset();
     const short = Math.min(width, height);
     const cx = width / 2 + shake.x * short - this._camX * scale;
-    const cy = height * 0.55 + shake.y * short - this._camY * scale * TILT;
+    const cy = height * 0.55 + shake.y * short - this._camY * scale * this._lean;
     const px = (x: number) => cx + x * scale;
-    const py = (y: number, z = 0) => cy + (y * TILT - z) * scale;
+    const py = (y: number, z = 0) => cy + (y * this._lean - z) * scale;
 
     ctx.save();
     const glow = ctx.createRadialGradient(
@@ -450,7 +453,7 @@ export class BattleView {
 
     // 3 2 1 을 세는 동안에는 숫자끼리 겹치지 않게 비운다.
     if (!sim.done && this._count.life <= 0) {
-      this._drawTally(ctx, cx, cy, sim.radius * 0.62 * scale, TILT, dark, sim.running ? 0.16 : 0.6);
+      this._drawTally(ctx, cx, cy, sim.radius * 0.62 * scale, this._lean, dark, sim.running ? 0.16 : 0.6);
     }
 
     this._drawHazardsBelow(ctx, px, py, scale);
@@ -484,14 +487,14 @@ export class BattleView {
     this._drawHud(ctx, width, height, ui, dark);
     if (sim.focus && this._dim > 0.2) this._drawFocusCard(ctx, width, height, ui, sim.focus);
     if (!sim.done) this._drawStamps(ctx, width, height, ui, px, py, scale);
-    if (!sim.done || this._doneFor <= 0.6) this._drawKills(ctx, width, ui);
+    if (!sim.done || this._doneFor <= 0.6) this._drawKills(ctx, width, height, ui);
     if (sim.done && this._doneFor > 0.6) this._drawWinners(ctx, width, height, dark, winners);
     ctx.restore();
   }
 
   protected _ellipse(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, stroke: boolean) {
     ctx.beginPath();
-    ctx.ellipse(x, y, r, r * TILT, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y, r, r * this._lean, 0, 0, Math.PI * 2);
     if (stroke) ctx.stroke();
     else ctx.fill();
   }
@@ -507,8 +510,8 @@ export class BattleView {
   ) {
     ctx.fillStyle = side;
     ctx.beginPath();
-    ctx.ellipse(x, y + thick, r, r * TILT, 0, 0, Math.PI);
-    ctx.ellipse(x, y, r, r * TILT, 0, Math.PI, 0, true);
+    ctx.ellipse(x, y + thick, r, r * this._lean, 0, 0, Math.PI);
+    ctx.ellipse(x, y, r, r * this._lean, 0, Math.PI, 0, true);
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = face;
@@ -1044,7 +1047,7 @@ export class BattleView {
     ctx.font = `bold ${13 * ui}px ${fontFamily}`;
     ctx.fillStyle = dark ? 'white' : '#1b1b28';
     // 폰에서는 위 가운데 배속 버튼이 넓어 그 아래로 내린다.
-    ctx.fillText(`남은 ${this._noun} ${sim.alive} / ${people.length}`, 10 * ui, (width / ui > 420 ? 22 : 96) * ui);
+    ctx.fillText(`남은 ${this._noun} ${sim.alive} / ${people.length}`, 10 * ui, (width / ui > 420 ? 22 : 66) * ui);
     if (sim.running && people.length * row < height * 0.6 && width / ui > 420) {
       people.forEach((top, i) => {
         const out = top.state === 'out';
@@ -1094,7 +1097,7 @@ export class BattleView {
         ctx,
         stakes,
         width / 2,
-        width / ui > 420 ? height * 0.1 : 122 * ui,
+        width / ui > 420 ? height * 0.1 : 92 * ui,
         15 * ui * (hot ? 1.25 : 1),
         hot ? '#ffd166' : 'white',
         '#1b1b28'
@@ -1117,17 +1120,18 @@ export class BattleView {
   }
 
   // 오른쪽 위 킬로그: 밀친 사람 » 떨어진 사람. 새 줄이 맨 위로 들어오고 오래된 줄은 흐려진다.
-  protected _drawKills(ctx: CanvasRenderingContext2D, width: number, ui: number) {
+  protected _drawKills(ctx: CanvasRenderingContext2D, width: number, height: number, ui: number) {
     const row = 27 * ui;
     const r = 9 * ui;
     const gap = 6 * ui;
-    // 창이 좁으면 위 가운데 버튼 막대와 겹치지 않게 내린다.
-    const first = (width / ui > 1000 ? 12 : width / ui > 420 ? 50 : 140) * ui;
+    // 창이 좁으면 위 가운데 버튼 막대와 겹치지 않게 내린다. 폰에서는 판을 가리지 않게 맨 아래에 두 줄만.
+    const narrow = width / ui <= 420;
+    const first = narrow ? height - 92 * ui : (width / ui > 1000 ? 12 : 50) * ui;
     ctx.save();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.font = `bold ${13 * ui}px ${fontFamily}`;
-    this._kills.forEach((kill, i) => {
+    (narrow ? this._kills.slice(0, 2) : this._kills).forEach((kill, i) => {
       const killer = kill.by?.name ?? kill.thing;
       const killerFace = kill.by ? r * 2 + gap : 0;
       const killerWidth = killer ? killerFace + ctx.measureText(killer).width + gap : 0;

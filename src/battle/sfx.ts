@@ -6,6 +6,8 @@ export class BattleSfx {
   private _noise!: AudioBuffer;
   private _lastHit = 0;
   private _lastBump = 0;
+  private _lastTing = 0;
+  private _lastCatch = 0;
   private _master!: AudioNode;
 
   /** 브라우저는 사용자가 누른 뒤에만 소리를 허락한다. 시작 버튼에서 부른다. */
@@ -328,6 +330,82 @@ export class BattleSfx {
     this._tone('sine', 170, 30, 0.28, 1);
     this._burst(1400, 0.24, 1, 'lowpass', 90);
     this._tone('sine', 80, 26, 0.4, 1, 0, this._master);
+  }
+
+  /** 못: 팅. 촘촘하므로 솎는다 */
+  ting(volume: number) {
+    if (!this._ctx) return;
+    const now = this._ctx.currentTime;
+    if (now - this._lastTing < 0.03) return;
+    this._lastTing = now;
+    const freq = 2300 + Math.random() * 1400;
+    this._tone('triangle', freq, freq * 0.9, 0.04, volume);
+  }
+
+  /** 범퍼: 통 */
+  thunk() {
+    this._tone('sine', 330, 170, 0.09, 0.2);
+  }
+
+  /** 물결 속에서 자글자글. level 0~1 */
+  sizzle(level: number) {
+    this._burst(500 + Math.random() * 700, 0.1, 0.03 + level * 0.12, 'bandpass');
+  }
+
+  /** 바구니에 톡. 개수가 들리면 안 되므로 높이는 살짝 무작위 */
+  catchNote() {
+    if (!this._ctx) return;
+    const now = this._ctx.currentTime;
+    if (now - this._lastCatch < 0.04) return;
+    this._lastCatch = now;
+    const freq = 520 + Math.random() * 180;
+    this._tone('sine', freq, freq * 1.25, 0.08, 0.16);
+  }
+
+  /** 사다리를 타고 또로로. at 0~1 */
+  trickle(at: number) {
+    const freq = 1500 - at * 900;
+    this._tone('triangle', freq, freq * 0.85, 0.07, 0.09);
+  }
+
+  /** 나무 뚜껑: 탁. 정적 속에서도 들린다 */
+  clack() {
+    this._tone('square', 240, 90, 0.07, 0.25, 0, this._master);
+    this._tone('triangle', 720, 300, 0.05, 0.2, 0, this._master);
+  }
+
+  /** 금구슬이 튕길 때마다 한 음씩 올라간다 */
+  goldPing(step: number) {
+    const freq = 880 * 2 ** (Math.min(step, 24) / 12);
+    this._tone('sine', freq, freq, 0.35, 0.3, 0, this._master);
+    this._tone('triangle', freq * 2, freq * 2, 0.15, 0.08, 0, this._master);
+  }
+
+  /** 금구슬이 들어갔다: 짠짠짠 */
+  fanfare() {
+    [784, 988, 1175, 1568].forEach((freq, i) =>
+      this._tone('triangle', freq, freq, i === 3 ? 0.5 : 0.12, 0.3, i * 0.07, this._master)
+    );
+  }
+
+  /** 숫자가 오를 때마다 도레미. slow 면 띵 하고 길게 */
+  tally(step: number, slow: boolean) {
+    const n = Math.min(step - 1, 21);
+    const freq = 523 * 2 ** (Math.floor(n / 7) * 0.75 + [0, 2, 4, 5, 7, 9, 11][n % 7] / 12);
+    this._tone('triangle', freq, freq, slow ? 0.45 : 0.09, 0.26, 0, this._master);
+    if (slow) this._tone('sine', freq * 2, freq * 2, 0.6, 0.12, 0, this._master);
+  }
+
+  /** 그 사람의 구슬이 다 나왔다: 톡 */
+  stop() {
+    this._tone('sine', 260, 130, 0.06, 0.16, 0, this._master);
+  }
+
+  /** 금구슬이 탑에 얹힌다: 쿵 + 땡. 얹히는 시간(0.35초)에 맞춘다 */
+  bonus() {
+    this._tone('sine', 150, 40, 0.3, 0.9, 0.35, this._master);
+    this._tone('sine', 1568, 1550, 0.7, 0.26, 0.35, this._master);
+    this._tone('triangle', 2349, 2349, 0.25, 0.1, 0.35, this._master);
   }
 
   win() {

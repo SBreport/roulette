@@ -1735,6 +1735,32 @@ canvas:nth-of-type(2) {
   visibility: hidden;
 }
 
+@media screen and (max-width: 750px) {
+  // 폰에서는 어느 게임이든 그 자리가 판이다.
+  .settings .actions button:disabled {
+    visibility: hidden;
+  }
+
+  // 게임이 끝나고 다시 켜진 버튼이 해설 칸과 바구니를 가리지 않게 맨 아래에 붙인다.
+  :root.battle .dock:has(#settings.hide) {
+    bottom: 0;
+  }
+
+  // 두 줄로 넘치면 순위판과 판 위쪽을 가린다.
+  .speed-control {
+    flex-wrap: nowrap;
+    gap: 0;
+
+    .speed-btn {
+      padding: 7px 8px;
+    }
+
+    .speed-sep {
+      display: none;
+    }
+  }
+}
+
 // 첫 화면: 게임 고르기
 .mode-screen {
   width: 100vw;
@@ -1764,9 +1790,9 @@ canvas:nth-of-type(2) {
 
 .mode-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 16px;
-  width: min(100%, 1240px);
+  grid-template-columns: repeat(3, minmax(0, 1fr)); // 한 줄로 늘어서지 않게 셋씩. 게임이 늘면 줄이 는다
+  gap: 20px;
+  width: min(100%, 1020px);
   margin: 0 auto auto;
 }
 
@@ -1784,13 +1810,13 @@ canvas:nth-of-type(2) {
 
   svg {
     width: 100%;
-    max-width: 200px;
+    height: clamp(56px, 19vh, 170px); // 창이 낮아도 두 줄이 한 화면에 들어온다
     margin-bottom: 8px;
     fill: none;
   }
 
   strong {
-    font-size: 22px;
+    font-size: 26px;
   }
 
   span {
@@ -1838,7 +1864,48 @@ canvas:nth-of-type(2) {
   }
 
   .mode-card {
-    padding: 14px 8px;
+    padding: 12px 8px;
+
+    svg {
+      height: clamp(48px, 11vh, 100px);
+      margin-bottom: 2px;
+    }
+
+    strong {
+      font-size: 20px;
+    }
+
+    span,
+    em {
+      font-size: 13px;
+      text-align: center;
+    }
+  }
+}
+
+// 눕힌 폰처럼 낮은 창
+@media (max-height: 480px) and (min-width: 560px) {
+  .mode-screen {
+    padding: 10px 16px;
+
+    h2 {
+      margin-bottom: 8px;
+      font-size: 18px;
+    }
+  }
+
+  .mode-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .mode-card {
+    gap: 2px;
+    padding: 6px;
+
+    em {
+      margin-top: 0;
+    }
   }
 }
 

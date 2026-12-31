@@ -253,7 +253,7 @@ export class HoleView extends BattleView {
     this._drawFlown(ctx, width, height, ui, py(-HALF_H - 1));
     // 위로 나간 구슬의 도장은 화면 밖에 찍히지 않게 끌어내린다.
     if (!sim.done) this._drawStamps(ctx, width, height, ui, px, (y) => Math.max(height * 0.36, py(y)), scale);
-    if (!sim.done || this._doneFor <= 0.6) this._drawKills(ctx, width, ui);
+    if (!sim.done || this._doneFor <= 0.6) this._drawKills(ctx, width, height, ui);
     if (sim.done && this._doneFor > 0.6) this._drawWinners(ctx, width, height, dark, winners);
     ctx.restore();
   }

@@ -11,7 +11,7 @@ import type { BattleWinner } from './view';
 type Ctx = CanvasRenderingContext2D;
 type Point = { x: number; y: number };
 /** 판의 자리잡기. w 는 판, s 는 사람을 그리는 칸 하나의 화면 크기, cx·cy 는 판 가운데 */
-type Layout = { w: number; s: number; cx: number; cy: number };
+type Layout = { w: number; s: number; cx: number; cy: number; squash: number };
 /** 몸이 그 순간 기울고 눌리고 뛰어오른 정도 */
 type Motion = { lean: number; sx: number; sy: number; hop: number; dx: number; stick: Stick };
 /** 붙은 상대 쪽(ux·uy, 화면 방향)으로 늘어난(along>1) 또는 눌린 정도와 윗몸이 쏠린 정도 */
@@ -28,10 +28,11 @@ const HANDS = 36; // 발끝에서 머리 위 폭탄 가운데까지
 const BOMB_R = 7.5;
 const FLY_TIME = 0.6;
 const SAVOR = 0.6; // 끝나고 결과를 띄우기까지
-const CLEAR = 0.7; // 마지막 연기가 걷히는 시간
+const CLEAR = 0.45; // 마지막 연기가 걷히는 시간
 const STAMP_TIME = 1;
 const COUNT_LIFE = 0.68;
 const SQUASH = 0.62; // 바닥을 눕히는 정도
+const SQUASH_TALL = 0.88; // 폰처럼 길쭉한 화면에서 덜 눕히는 한계
 const BOING_TIME = 0.7;
 const SHARD_TIME = 0.7;
 const NO_STICK: Stick = { ux: 1, uy: 0, along: 1, across: 1, shear: 0, shake: 0 };
@@ -41,9 +42,9 @@ const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const between = (a: Point, b: Point, k: number): Point => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) });
 const smooth = (q: number) => q * q * (3 - 2 * q);
 /** 화면에서 a 가 b 를 보는 방향 */
-const toward = (a: Player, b: Player) => {
+const toward = (a: Player, b: Player, squash: number) => {
   const x = b.x - a.x;
-  const y = (b.y - a.y) * SQUASH;
+  const y = (b.y - a.y) * squash;
   const d = Math.hypot(x, y) || 1;
   return { x: x / d, y: y / d };
 };
@@ -72,7 +73,7 @@ export class BombView {
   private _shake = 0;
   private _hush: { bomb: number; age: number } | null = null;
   /** 마지막 폭발의 연기. after 는 결과가 나온 뒤 흐른 시간, 그 전에는 -1 */
-  private _smoke: { after: number } | null = null;
+  private _smoke: { after: number; at: Point[] } | null = null;
   private _sooty: Player | null = null;
   private _passes = new Map<number, { from: Player; to: Player; back: boolean }>();
   private _seen = new Map<number, { p: number; stuck: boolean; holder: Player; to: Player | null }>();
@@ -94,7 +95,7 @@ export class BombView {
   /** 좌우를 바꾼 사진. 몸을 뒤집어 그려도 사진은 바로 보이게 */
   private _mirrors = new Map<CanvasImageSource, HTMLCanvasElement>();
   private _portraits = new Map<string, ReturnType<typeof artOf>[0]>();
-  private _now: Layout = { w: 1, s: 1, cx: 0, cy: 0 };
+  private _now: Layout = { w: 1, s: 1, cx: 0, cy: 0, squash: SQUASH };
 
   constructor(
     private _sim: BombSim,
@@ -183,7 +184,7 @@ export class BombView {
     this._shake = 0.4;
     // 마지막 대결은 누가 졌는지 보이면 안 되므로 날아가는 몸도 파편도 없다.
     if (smoke) {
-      this._smoke = { after: -1 };
+      this._smoke = { after: -1, at: [...this._standing(), victim].map(({ x, y }) => ({ x, y })) };
       return;
     }
     this._fly.set(victim, { x: victim.x, y: victim.y, age: 0 });
@@ -279,7 +280,7 @@ export class BombView {
   }
 
   private _release(a: Player, b: Player, amp: number) {
-    const way = toward(a, b);
+    const way = toward(a, b, this._now.squash);
     this._boing.set(a, { age: 0, ux: way.x, uy: way.y, amp });
     this._boing.set(b, { age: 0, ux: -way.x, uy: -way.y, amp });
   }
@@ -308,8 +309,8 @@ export class BombView {
 
   /** 세계의 자리에 선 사람의 발끝(화면 좌표) */
   private _at(x: number, y: number): Point {
-    const { w, cx, cy } = this._now;
-    return { x: cx + x * w, y: cy + y * SQUASH * w };
+    const { w, cx, cy, squash } = this._now;
+    return { x: cx + x * w, y: cy + y * squash * w };
   }
 
   private _standing() {
@@ -323,8 +324,11 @@ export class BombView {
     const above = 47 * FIGURE;
     const tall = 2 * SQUASH * reach + above + 14;
     const w = Math.max(0.1, Math.min((width - 8 * ui) / (2 * reach + 12), (height - head) / tall));
-    const cy = head + (height - head - tall * w) / 2 + (above + SQUASH * reach) * w;
-    this._now = { w, s: w * FIGURE, cx: width / 2, cy };
+    // 폰에서는 너비가 먼저 차므로, 남는 높이만큼 판을 세워 채운다. 아래 40 은 메뉴 단추 자리.
+    const spare = (height - head - 40 * ui) / w - above - 14;
+    const squash = height > width * 1.3 ? clamp(spare / (2 * reach), SQUASH, SQUASH_TALL) : SQUASH;
+    const cy = head + (height - head - (tall + 2 * (squash - SQUASH) * reach) * w) / 2 + (above + squash * reach) * w;
+    this._now = { w, s: w * FIGURE, cx: width / 2, cy, squash };
   }
 
   private _stick(top: Player): Stick {
@@ -332,7 +336,7 @@ export class BombView {
       if (bomb.state !== 'pass' || !bomb.to || (bomb.holder !== top && bomb.to !== top)) continue;
       const p = bomb.progress;
       if (p >= SNAP && !bomb.stuck) break;
-      const { x: ux, y: uy } = toward(top, bomb.holder === top ? bomb.to : bomb.holder);
+      const { x: ux, y: uy } = toward(top, bomb.holder === top ? bomb.to : bomb.holder, this._now.squash);
       const buzz = Math.sin(this._clock * 95);
       if (p < PULL) {
         // 찰싹: 맞닿은 쪽이 납작해지며 부르르 떤다.
@@ -487,7 +491,9 @@ export class BombView {
     if (!this._smoke) sim.bombs.forEach((bomb) => this._drawBomb(ctx, bomb));
     this._drawBooms(ctx);
     this._drawFliers(ctx);
-    if (!over) this._drawNames(ctx, order, ui, width);
+    this._drawSmoke(ctx);
+    // 남은 이름이 하나뿐이면 연기가 걷히기 전에 승부가 드러난다.
+    if (!over && !(this._smoke && this._smoke.after < 0)) this._drawNames(ctx, order, ui, width);
     this._drawStamps(ctx, ui);
     ctx.restore();
 
@@ -498,14 +504,13 @@ export class BombView {
       ctx.fillStyle = `rgba(255, 255, 255, ${this._flash * this._flash})`;
       ctx.fillRect(0, 0, width, height);
     }
-    this._drawSmoke(ctx, width, height);
   }
 
   private _drawBoard(ctx: Ctx) {
-    const { w: s, cx, cy } = this._now;
+    const { w: s, cx, cy, squash } = this._now;
     const { radius, rim } = this._sim;
     const w = (radius + 2) * s;
-    const h = w * SQUASH;
+    const h = w * squash;
     const light = ctx.createRadialGradient(cx, cy, 0, cx, cy, w * 1.6);
     light.addColorStop(0, '#3a2c63');
     light.addColorStop(1, 'rgba(18, 13, 36, 0)');
@@ -526,7 +531,7 @@ export class BombView {
     ctx.beginPath();
     ctx.ellipse(cx, cy, w, h, 0, 0, Math.PI * 2);
     ctx.moveTo(cx + inner, cy);
-    ctx.ellipse(cx, cy, inner, inner * SQUASH, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy, inner, inner * squash, 0, 0, Math.PI * 2);
     ctx.fill('evenodd');
   }
 
@@ -942,7 +947,7 @@ export class BombView {
     const text = `남은 사람 ${this._sim.alive} / ${people}`;
     const wide = ctx.measureText(text).width;
     // 폰에서는 위 가운데 버튼 막대가 넓어 그 아래로 내린다.
-    const y = (width / ui > 420 ? 12 : 84) * ui;
+    const y = (width / ui > 420 ? 12 : 54) * ui;
     this._text(ctx, text, 12 * ui + wide / 2, y + size / 2, size, '#ffffff');
   }
 
@@ -957,31 +962,34 @@ export class BombView {
     ctx.globalAlpha = 1;
   }
 
-  // 마지막 연기. 결과가 나오기 전에는 한 점도 비치지 않게 바탕부터 꽉 칠한다.
-  private _drawSmoke(ctx: Ctx, width: number, height: number) {
+  // 마지막 연기. 화면은 그대로 두고 남은 두 사람만 똑같이 가린다.
+  private _drawSmoke(ctx: Ctx) {
     if (!this._smoke) return;
-    const after = Math.max(0, this._smoke.after);
-    const k = clamp(after / CLEAR);
+    const k = clamp(this._smoke.after / CLEAR);
     if (k >= 1) return;
+    const { s } = this._now;
     ctx.save();
-    ctx.globalAlpha = (1 - k) ** 1.5;
-    ctx.fillStyle = '#4a4360';
-    ctx.fillRect(0, 0, width, height);
-    // 가장자리가 흐린 뭉치를 소용돌이로 흩어 놓는다. 위쪽 빛과 아래쪽 그늘이 겹쳐 몽글해 보인다.
-    const wide = Math.hypot(width, height) / 2;
-    for (let i = 0; i < 46; i++) {
-      const turn = i * 2.4 + Math.sin(this._clock * 0.9 + i) * 0.12;
-      // 걷힐 때는 가운데에서 바깥으로 밀려난다.
-      const far = wide * Math.sqrt(1 - i / 46) * (1 + k * k * 1.2);
-      const size = wide * (0.2 + ((i * 7) % 5) * 0.025);
-      const x = width / 2 + Math.cos(turn) * far;
-      const y = height / 2 + Math.sin(turn) * far;
-      const puff = ctx.createRadialGradient(x - size * 0.2, y - size * 0.35, 0, x, y, size);
-      puff.addColorStop(0, ['#9a92b4', '#8a82a6', '#a69ebe'][i % 3]);
-      puff.addColorStop(0.7, 'rgba(88, 80, 116, 0.75)');
-      puff.addColorStop(1, 'rgba(74, 67, 96, 0)');
-      ctx.fillStyle = puff;
-      ctx.fillRect(x - size, y - size, size * 2, size * 2);
+    for (const spot of this._smoke.at) {
+      const foot = this._at(spot.x, spot.y);
+      const cy = foot.y - 17 * s;
+      // 몸이 비치지 않게 속을 먼저 채우고, 흐린 뭉치로 둘레를 몽글하게 두른다.
+      ctx.globalAlpha = clamp(1 - k * 3);
+      oval(ctx, foot.x, cy, 19 * s, 23 * s, '#6f6790');
+      ctx.globalAlpha = (1 - k) ** 1.5;
+      for (let i = 0; i < 12; i++) {
+        const turn = i * 2.4 + Math.sin(this._clock * 0.9 + i) * 0.12;
+        // 걷힐 때는 바깥으로 밀려난다.
+        const far = (i < 9 ? 19 : 8) * (1 + k * 0.9) * s;
+        const size = (13 + ((i * 7) % 5) * 1.5) * s;
+        const x = foot.x + Math.cos(turn) * far;
+        const y = cy + Math.sin(turn) * far - k * 10 * s;
+        const puff = ctx.createRadialGradient(x - size * 0.2, y - size * 0.35, 0, x, y, size);
+        puff.addColorStop(0, ['#9a92b4', '#8a82a6', '#a69ebe'][i % 3]);
+        puff.addColorStop(0.7, 'rgba(88, 80, 116, 0.6)');
+        puff.addColorStop(1, 'rgba(74, 67, 96, 0)');
+        ctx.fillStyle = puff;
+        ctx.fillRect(x - size, y - size, size * 2, size * 2);
+      }
     }
     ctx.restore();
   }
