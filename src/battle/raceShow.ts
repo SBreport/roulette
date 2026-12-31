@@ -8,6 +8,7 @@ import { type Act, type Effect, MOODS, type Mood, pick, rand, type Stunt, THINGS
 
 /**
  * 변신. 게임이라서 되는 일이라 효과도 크다: 한 판에 한 번, 몸이 변하는 순간을 크게 보여 주고 여럿을 밀치며 치고 나온다.
+ * 사람이 많으면 다섯에 한 명꼴로 저마다 다르게, 한꺼번에 변한다.
  * 있을 법한 일(스퍼트, 맞고 쫓아가기)은 티 안 나게 조금만 빨라진다. 일섬과 비기보다는 한 단계 아래다.
  */
 export const STUNTS: Record<Stunt, string> = {
@@ -313,12 +314,13 @@ export class RaceShow {
 
   constructor(sim: RaceSim) {
     this._sim = sim;
-    // 큰 구경거리는 두 판에 한 번이 안 되게, 한 판에 하나만. 골 앞일 때도, 한참 앞서일 때도 있다.
+    if (Math.random() < 0.65) this._warpAt = rand(1650, 2150);
+    // 필살기나 소동은 두 판에 한 번 남짓, 한 판에 하나만. 변신이 있는 판에는 겹치지 않게 골 앞에서만 나온다.
+    const late = this._warpAt > 0 || Math.random() < 0.6;
     const roll = Math.random();
-    if (roll < 0.16) this._bladeAt = Math.floor(Math.random() * this._cards.length);
-    else if (roll < 0.34) this._artAt = Math.random() < 0.6 ? rand(520, 760) : rand(1250, 1900);
-    else if (roll < 0.39) this._stirAt = Math.random() < 0.6 ? rand(330, 420) : rand(1500, 3400);
-    else this._warpAt = rand(1650, 2150);
+    if (roll < 0.28) this._bladeAt = Math.floor(Math.random() * this._cards.length);
+    else if (roll < 0.55) this._artAt = late ? rand(520, 760) : rand(1250, 1900);
+    else if (roll < 0.6) this._stirAt = late ? rand(330, 420) : rand(1500, 3400);
   }
 
   /** 붙잡고 매달리고 싸우는 중이라 몸이 겹쳐도 되는 사람 */
@@ -778,26 +780,38 @@ export class RaceShow {
     if (!this._warpAt || !front || sim.goal - front.x > this._warpAt || this._blade) return;
     if (sim.goal - front.x < 1450) this._warpAt = 0;
     if (!this._warpAt || sim.busy) return;
-    // 중간보다 뒤에서 달리던 사람이 앞자리 다툼까지 한 번에 올라온다.
+    // 중간보다 뒤에서 달리던 사람들이 앞자리 다툼까지 한 번에 올라온다.
     const rest = sim.order.slice(sim.finished);
-    const top = pick(
-      this._free(rest.slice(Math.floor(rest.length * 0.45))).filter(
-        (one) => front.x - one.x > 40 && front.x - one.x < 420
-      )
+    const able = this._free(rest.slice(Math.floor(rest.length * 0.45))).filter(
+      (one) => front.x - one.x > 40 && front.x - one.x < 420
     );
-    if (!top) return;
+    const count = Math.max(1, Math.min(4, Math.floor(rest.length / 5)));
+    const tops: Runner[] = [];
+    while (tops.length < count && able.length > 0)
+      tops.push(...able.splice(Math.floor(Math.random() * able.length), 1));
+    if (tops.length === 0) return;
     this._warpAt = 0;
     const left = 4;
-    const far = front.x - top.x + rand(20, 110);
-    const kind = this._fresh(STUNT_LIST);
-    top.mood = { kind, left, speed: 1 + far / left / 104, total: left };
-    top.act = null;
-    top.next = null;
-    top.spent = true;
-    top.aura = false;
+    // 저마다 다른 줄로 갈라져 겹치지 않고 달린다.
+    tops.sort((a, b) => a.y - b.y);
+    for (const [i, top] of tops.entries()) {
+      const far = front.x - top.x + rand(20, 110);
+      top.mood = { kind: this._fresh(STUNT_LIST), left, speed: 1 + far / left / 104, total: left };
+      if (tops.length > 1) {
+        top.aimY = ((i + 0.5) / tops.length) * DEPTH;
+        top.aimLeft = left;
+      }
+      top.act = null;
+      top.next = null;
+      top.spent = true;
+      top.aura = false;
+    }
     sim.halt(0.55);
-    sim.events.push({ type: 'stunt', top });
-    this._say(3, STUNTS[kind], top);
+    sim.events.push({ type: 'stunt', tops });
+    const [top, by] = tops;
+    if (!by) this._say(3, STUNTS[top.mood?.kind as Stunt], top);
+    else if (tops.length === 2) this._say(3, '{A}, {B}, 둘이 한꺼번에 변신합니다!', top, by);
+    else this._say(3, `{A}, {B} 등 ${tops.length}명이 한꺼번에 변신합니다!`, top, by);
   }
 
   private _goof(top: Runner) {

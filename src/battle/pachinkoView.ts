@@ -133,10 +133,8 @@ export class PachinkoView {
   private _shake = 0;
   private _heart = 0;
   private _sizzle = 0;
-  private _step = -1; // 사다리에서 마지막으로 소리 낸 층
   private _uncut = 0; // 뚝 끊은 소리를 되돌릴 시각
   private _pings = 0;
-  private _seated = -1; // 사다리를 다 내려온 시각
   private _gold: { since: number } | null = null;
   private _reveal = -1; // 투명해지기 시작한 시각
   private _tallied = 0; // 마지막으로 숫자가 오른 시각
@@ -157,6 +155,8 @@ export class PachinkoView {
   private _portraits = new Map<string, ReturnType<typeof artOf>[0]>();
   private _now: Layout = { sl: 0, st: 1, lx: 0, ly: 0, tx: 0, ty: 0, wt: 0, wave: 1 };
   private _goal = 0; // 아래 칸 배율의 목표
+  private _lift = -1; // 이름 입력 칸에 사람들이 가리지 않게 화면을 밀어 올린 높이. 시작하면 내려온다
+  private _liftTo = 0;
   private _long = false; // 폰처럼 길쭉한 화면. 탑을 두 개씩 높이 쌓는다
   private _silver = marble(8, '#ffffff', '#c9d2e4', '#5d6786');
   private _golden = marble(8, '#fffbe0', '#ffd23f', '#a86a00', 8);
@@ -167,8 +167,6 @@ export class PachinkoView {
   private _machineKey = '';
   private _lowArt = canvasOf(1, 1);
   private _lowKey: { pegs: unknown; sl: number } = { pegs: null, sl: 0 };
-  private _ladderArt = canvasOf(1, 1);
-  private _ladderKey: { ladder: unknown; w: number; h: number } = { ladder: null, w: 0, h: 0 };
 
   constructor(
     private _sim: PachinkoSim,
@@ -176,6 +174,7 @@ export class PachinkoView {
     private _image: (name: string) => CanvasImageSource | undefined
   ) {
     this._loud();
+    if (_sim.tops.length) this._sfx.plop();
   }
 
   setPrize(first: number, last: number) {
@@ -207,11 +206,6 @@ export class PachinkoView {
 
   handle(event: PachinkoEvent) {
     switch (event.type) {
-      case 'seated':
-        this._seated = this._clock;
-        for (const top of this._sim.tops) this._mind(top).got = this._clock;
-        this._sfx.plop();
-        break;
       case 'count':
         this._count = { n: event.n, life: COUNT_LIFE };
         this._sfx.count(event.n);
@@ -390,6 +384,7 @@ export class PachinkoView {
     this._currents = this._currents.filter((it) => this._clock < it.end);
     const goal = this._gold && !sim.done ? (this._reveal < 0 ? 0.6 : 0.74) : 0;
     this._dim += (goal - this._dim) * (1 - Math.exp(-dt * 9));
+    if (this._lift >= 0) this._lift += (this._liftTo - this._lift) * (1 - Math.exp(-dt * 5));
     if (this._goal) this._now.sl += (this._goal - this._now.sl) * (1 - Math.exp(-dt * 6));
     for (const gold of sim.golds) {
       if (gold.state !== 'fall' && gold.state !== 'rim') continue;
@@ -403,11 +398,6 @@ export class PachinkoView {
 
   private _sounds(dt: number) {
     const sim = this._sim;
-    if (sim.phase === 'ladder' && sim.ladder.progress > 0) {
-      const step = Math.floor(sim.ladder.progress * 24);
-      if (step !== this._step) this._sfx.trickle(step / 24);
-      this._step = step;
-    }
     if (this._gold && this._reveal < 0 && !sim.done && sim.golds.some((gold) => gold.state !== 'in')) {
       this._heart -= dt;
       if (this._heart <= 0) {
@@ -451,6 +441,16 @@ export class PachinkoView {
     };
   }
 
+  /** 시작 전 아래쪽 입력 칸이 이름표를 가리는 높이. 옆으로 비켜 서 있으면 0 */
+  private _covered(width: number, height: number, ui: number) {
+    const box = document.querySelector?.('.dock #settings')?.getBoundingClientRect();
+    if (!box?.height) return 0;
+    const px = width > 640 ? 0.5 : ui; // 화면의 1px. 넓은 화면은 반으로 줄여 그린다(rouletteRenderer.ts)
+    const { lx, ly, sl } = this._now;
+    if (box.top * px < height / 2 || box.right * px < lx) return 0;
+    return Math.max(0, ly + LOW * sl + 34 * ui - box.top * px);
+  }
+
   /** 아래 칸 좌표를 화면으로 */
   private _low(x: number, y: number): Point {
     const { lx, ly, sl } = this._now;
@@ -470,16 +470,15 @@ export class PachinkoView {
       const power = (this._shake / 0.25) ** 2 * this._now.sl * 2.5;
       ctx.translate(Math.sin(this._shake * 97) * power, Math.cos(this._shake * 71) * power);
     }
-    const laddering = sim.phase === 'ladder' && sim.tops.length > 1;
+    // 넓은 화면에서 입력 칸 옆에 다 설 수 있으면 그대로 둔다.
+    this._liftTo = sim.running ? 0 : this._covered(width, height, ui);
+    if (this._lift < 0) this._lift = this._liftTo;
+    ctx.translate(0, -this._lift);
     const clear = this._reveal < 0 ? 0 : clamp((this._clock - this._reveal) / CLEAR_TIME);
     this._drawMachine(ctx);
-    if (!laddering) this._drawBalls(ctx, true);
-    if (laddering) {
-      ctx.fillStyle = 'rgba(10, 6, 24, 0.66)';
-      ctx.fillRect(0, 0, width, this._now.wt);
-    }
+    this._drawBalls(ctx, true);
     this._drawLowBoard(ctx, width, height, 1 - clear);
-    if (!laddering) this._drawBalls(ctx, false);
+    this._drawBalls(ctx, false);
     this._drawWaves(ctx, width);
     const veil = (alpha: number) => {
       ctx.fillStyle = `rgba(4, 2, 12, ${alpha})`;
@@ -487,20 +486,17 @@ export class PachinkoView {
     };
     if (this._dim > 0.01) veil(this._dim);
 
-    if (!laddering) {
-      const squeeze = this._squeeze(ui);
-      const lead = this._lead();
-      const unit = (top: Catcher) => {
-        this._drawCatcher(ctx, top, ui, clear);
-        if (clear >= 1) this._drawTower(ctx, top, ui, squeeze, lead);
-      };
-      // 동점을 가를 때는 동점자만 밝게
-      sim.tops.filter((top) => !this._tie.includes(top)).forEach(unit);
-      if (this._tie.length) veil(0.6);
-      this._tie.forEach(unit);
-      this._drawExtra(ctx, squeeze);
-    }
-    this._drawLadder(ctx, ui);
+    const squeeze = this._squeeze(ui);
+    const lead = this._lead();
+    const unit = (top: Catcher) => {
+      this._drawCatcher(ctx, top, ui, clear);
+      if (clear >= 1) this._drawTower(ctx, top, ui, squeeze, lead);
+    };
+    // 동점을 가를 때는 동점자만 밝게
+    sim.tops.filter((top) => !this._tie.includes(top)).forEach(unit);
+    if (this._tie.length) veil(0.6);
+    this._tie.forEach(unit);
+    this._drawExtra(ctx, squeeze);
     this._drawGolds(ctx);
     this._drawRings(ctx);
     this._drawPlus(ctx, ui);
@@ -592,7 +588,7 @@ export class PachinkoView {
     const { pegs, width: wide, slots, pitch } = this._sim;
     const floor = ly + LOW * sl;
     ctx.fillStyle = '#2a2050';
-    ctx.fillRect(0, floor, width, height - floor);
+    ctx.fillRect(0, floor, width, height); // 밀어 올려도 바닥이 이어지게 넉넉히
     ctx.fillStyle = '#5a478f';
     ctx.fillRect(0, floor, width, Math.max(1.5, 2 * sl));
     ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
@@ -795,9 +791,8 @@ export class PachinkoView {
     }
     if (t - mind.cheer < 1.4) up += Math.abs(Math.sin((t - mind.cheer) * 9)) * 9 * (1 - (t - mind.cheer) / 1.4);
     if (happy) up += Math.abs(Math.sin(t * 9 + phase)) * 6;
-    // 사다리에서 막 내려선 폴짝
-    const landed = t - this._seated;
-    if (this._seated >= 0 && landed < 0.4) up += Math.sin((landed / 0.4) * Math.PI) * 9;
+    // 자리를 섞으면 새 자리에서 폴짝
+    if (t < 0.4) up += Math.sin((t / 0.4) * Math.PI) * 9;
 
     const look: Look = {
       color: tint(top),
@@ -971,77 +966,6 @@ export class PachinkoView {
     const y = foot.y + size * 0.75 + (narrow && top.slot % 2 ? size * 1.1 : 0);
     const room = (narrow ? col * 1.9 : col) - 2;
     this._text(ctx, top.name, foot.x, y, size, top.dummy ? '#c3c7d2' : '#ffffff', room);
-  }
-
-  // ---------------------------------------------------------------- 사다리
-
-  private _drawLadder(ctx: Ctx, ui: number) {
-    const sim = this._sim;
-    const { ladder, tops, pitch, slots } = sim;
-    const fade = sim.phase === 'ladder' ? 1 : this._seated < 0 ? 0 : 1 - (this._clock - this._seated) / 0.6;
-    if (fade <= 0 || tops.length < 2 || ladder.layers === 0) return;
-    const { sl, lx, ly, ty } = this._now;
-    const col = pitch * sl;
-    const top = ty + 10 * sl;
-    const tall = ly + (LOW - 14) * sl - top;
-    const x = (k: number) => lx + (k + 0.5) * col;
-    const level = (layer: number) => top + ((layer + 0.5) / ladder.layers) * tall;
-    const wide = Math.ceil(slots * col);
-    const high = Math.ceil(tall);
-    const [art, pen] = this._ladderArt;
-    const key = this._ladderKey;
-    if (key.ladder !== ladder || key.w !== wide || key.h !== high) {
-      this._ladderKey = { ladder, w: wide, h: high };
-      art.width = wide;
-      art.height = high;
-      pen.setTransform(1, 0, 0, 1, -lx, -top);
-      const thick = Math.max(1.5, sl * 1.6);
-      for (let k = 0; k < slots; k++) line(pen, [x(k), top, x(k), top + tall], thick, '#6f64a8');
-      for (const { layer, at } of ladder.rungs)
-        line(pen, [x(at), level(layer), x(at + 1), level(layer)], thick, '#8a7fc0');
-    }
-    ctx.globalAlpha = fade;
-    ctx.drawImage(art, lx, top);
-    if (sim.phase !== 'ladder') {
-      ctx.globalAlpha = 1;
-      return;
-    }
-    const at = clamp(ladder.progress) * ladder.layers;
-    const layer = Math.min(ladder.layers - 1, Math.floor(at));
-    const f = at - layer;
-    // 층의 가운데에서 잠깐 멈추고 옆으로 건넌다.
-    const sink = f < 0.35 ? (f / 0.35) * 0.5 : f < 0.65 ? 0.5 : 0.5 + ((f - 0.65) / 0.35) * 0.5;
-    const y = top + ((layer + sink) / ladder.layers) * tall;
-    const cross = clamp((f - 0.35) / 0.3);
-    const r = clamp(col * 0.46, 5, 17 * ui);
-    const size = clamp(sl * 7, 9 * ui, 15 * ui);
-    const where = tops.map((_, i) => {
-      const path = ladder.paths[i];
-      return x(lerp(path[layer], path[layer + 1], cross));
-    });
-    tops.forEach((it, i) => {
-      const path = ladder.paths[i];
-      ctx.strokeStyle = tint(it);
-      ctx.lineWidth = Math.max(2, sl * 2.4);
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(x(path[0]), top);
-      for (let l = 0; l <= layer; l++) {
-        if (path[l + 1] === path[l] || (l === layer && f < 0.35)) continue;
-        ctx.lineTo(x(path[l]), level(l));
-        ctx.lineTo(l === layer ? where[i] : x(path[l + 1]), level(l));
-      }
-      ctx.lineTo(where[i], y);
-      ctx.stroke();
-    });
-    tops.forEach((it, i) => {
-      const bob = Math.abs(Math.sin(this._clock * 14 + i)) * 2 * sl;
-      const image = it.dummy ? undefined : this._image(it.name);
-      drawFace(ctx, where[i], y - bob, r, image, it.dummy, tint(it), f > 0.35 && f < 0.65 ? 'scared' : 'smile');
-      const low = col < 46 * ui && i % 2 ? size : 0;
-      this._text(ctx, it.name, where[i], y + r + size * 0.6 + low - bob, size, '#ffffff', Math.max(col * 1.6, 24));
-    });
-    ctx.globalAlpha = 1;
   }
 
   // ---------------------------------------------------------------- 금구슬과 글자

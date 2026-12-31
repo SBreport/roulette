@@ -1,4 +1,4 @@
-// 구슬 받기의 규칙. 위쪽 못판에서 쏟아진 구슬이 물결 뒤에 숨었다가 고르게 퍼져 나와 번호 칸의 바구니로 떨어진다.
+// 구슬 받기의 규칙. 위쪽 못판에서 쏟아진 구슬이 물결 뒤에 숨었다가 고르게 퍼져 나와 칸마다의 바구니로 떨어진다.
 // 못판만 거치면 가운데가 몇 배 유리하다. 그래서 물결에서 나올 자리를 새로 뽑고, 어느 자리에 누가 있는지는 보지 않는다.
 // 화면은 pachinkoView.ts 가 맡는다.
 
@@ -25,10 +25,8 @@ export type Catcher = {
   dummy: boolean;
   /** 끝에 순위가 정해질 때까지 모두 in */
   state: 'in' | 'out';
-  /** 지금 서 있는 칸. 왼쪽부터 0 */
+  /** 서 있는 칸. 왼쪽부터 0. 판을 만들 때 섞고 끝까지 그대로다 */
   slot: number;
-  /** 사다리로 받은 번호. 1부터. 끝까지 그대로다 */
-  number: number;
   /** 바구니 가운데의 가로 자리. 자기 칸 안에서 구슬 쪽으로 움직인다 */
   x: number;
   vx: number;
@@ -42,16 +40,6 @@ export type Catcher = {
   hope: number;
   /** out 뒤 흐른 시간 */
   gone: number;
-};
-
-/** 사다리. 세로줄 k 의 가로 자리는 칸 k 와 같다. 층마다 이웃한 두 줄(at, at+1)을 잇는 가로대가 있다 */
-export type Ladder = {
-  layers: number;
-  rungs: { layer: number; at: number }[];
-  /** 내려온 정도 0~1. 1 이면 다 섰다 */
-  progress: number;
-  /** 사람마다(tops 와 같은 순서) 층을 지난 뒤의 세로줄. [0] 이 맨 위, 길이는 layers + 1 */
-  paths: number[][];
 };
 
 /** top 은 위쪽 못판(TOP 좌표), wave 는 물결 뒤에 숨음, low 는 아래(칸 좌표), miss 는 못 받고 바닥에서 사라지는 중 */
@@ -77,8 +65,6 @@ export type Bumper = { x: number; y: number; r: number; hit: number }; // hit �
 export type Wheel = { x: number; y: number; r: number; angle: number; spin: number };
 
 export type PachinkoEvent =
-  /** 사다리를 다 내려와 자리가 정해졌다 */
-  | { type: 'seated' }
   | { type: 'count'; n: number }
   /** 구슬이 쏟아지기 시작한다 */
   | { type: 'pour' }
@@ -108,9 +94,6 @@ export type PachinkoEvent =
   | { type: 'out'; top: Catcher; rank: number }
   | { type: 'done' };
 
-/** 사다리: 만든 뒤 기다리는 시간과 내려오는 시간 */
-const LADDER_WAIT = 0.5;
-const LADDER_TIME = 2.6;
 const COUNT_GAP = 0.7;
 /** 바구니 하나 몫으로 초당 쏘는 구슬 수. POUR 초 동안 쏟고 끝으로 갈수록 SPEEDUP 만큼 빨라진다 */
 const RATE = 2.15;
@@ -209,7 +192,6 @@ export class PachinkoSim {
   tops: Catcher[];
   balls: Ball[] = [];
   golds: Gold[] = [];
-  ladder: Ladder;
   events: PachinkoEvent[] = [];
   pegs: Peg[] = [];
   topPegs: Peg[] = [];
@@ -224,7 +206,7 @@ export class PachinkoSim {
   ];
   running = false;
   done = false;
-  phase: 'ladder' | 'ready' | 'count' | 'pour' | 'gold' | 'reveal' = 'ladder';
+  phase: 'ready' | 'count' | 'pour' | 'gold' | 'reveal' = 'ready';
   /** 동점을 가르는 구슬이 떨어지는 중. t 는 0~1 */
   extra: { top: Catcher; t: number } | null = null;
   width = 0;
@@ -233,7 +215,6 @@ export class PachinkoSim {
 
   private _balls: Drop[] = [];
   private _shots: Shot[] = [];
-  private _ladderT = 0;
   private _count = 3;
   private _wait = 0;
   private _time = 0; // 쏟기 시작한 뒤
@@ -258,14 +239,12 @@ export class PachinkoSim {
     ];
     const n = all.length;
     this._resize(n);
-    // 끝 칸을 먼저 고르게 뽑고, 홀짝 자리바꿈으로 거기에 이르는 가로대를 만든다.
-    const dest = shuffle(all.map((_, i) => i));
+    const slots = shuffle(all.map((_, i) => i));
     this.tops = all.map((who, i) => ({
       ...who,
       state: 'in' as const,
-      slot: i,
-      number: dest[i] + 1,
-      x: (i + 0.5) * this.pitch,
+      slot: slots[i],
+      x: (slots[i] + 0.5) * this.pitch,
       vx: 0,
       count: 0,
       gold: 0,
@@ -273,19 +252,6 @@ export class PachinkoSim {
       hope: 0,
       gone: 0,
     }));
-    const col = all.map((_, i) => i); // 세로줄에 지금 있는 사람
-    const paths = all.map((_, i) => [i]);
-    const rungs: Ladder['rungs'] = [];
-    for (let layer = 0; layer < n; layer++) {
-      for (let at = layer % 2; at + 1 < n; at += 2) {
-        if (dest[col[at]] <= dest[col[at + 1]]) continue;
-        [col[at], col[at + 1]] = [col[at + 1], col[at]];
-        rungs.push({ layer, at });
-      }
-      col.forEach((who, k) => paths[who].push(k));
-    }
-    this.ladder = { layers: n, rungs, progress: n ? 0 : 1, paths };
-    if (!n) this.phase = 'ready';
     this._buildTop();
   }
 
@@ -295,10 +261,9 @@ export class PachinkoSim {
     this._above = above;
     this._last = last;
     if (this._people().length < 2) {
-      if (this.phase === 'ladder') this._seat();
       this._rank();
       this._done();
-    } else if (this.phase === 'ready') this._countdown();
+    } else this._countdown();
   }
 
   step(realDt: number) {
@@ -307,14 +272,6 @@ export class PachinkoSim {
   }
 
   private _tick(dt: number) {
-    if (this.phase === 'ladder') {
-      this._ladderT += dt;
-      this.ladder.progress = clamp((this._ladderT - LADDER_WAIT) / LADDER_TIME, 0, 1);
-      if (this.ladder.progress < 1) return;
-      this._seat();
-      if (this.running && !this.done) this._countdown();
-      return;
-    }
     if (!this.running) return;
     for (const top of this.tops) if (top.state === 'out') top.gone += dt;
     for (const wheel of this.wheels) wheel.angle += wheel.spin * dt;
@@ -332,16 +289,6 @@ export class PachinkoSim {
       if (this._count === 0) this._pour();
     } else if (this.phase === 'pour') this._fill(dt);
     else if (this.phase === 'gold') this._gold(dt);
-  }
-
-  private _seat() {
-    this.ladder.progress = 1;
-    for (const top of this.tops) {
-      top.slot = top.number - 1;
-      top.x = (top.slot + 0.5) * this.pitch;
-    }
-    this.phase = 'ready';
-    this.events.push({ type: 'seated' });
   }
 
   private _countdown() {

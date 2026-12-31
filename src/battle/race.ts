@@ -102,7 +102,9 @@ type Rough = {
 export type RaceEvent =
   | { type: 'say'; text: string; level: 0 | 1 | 2 | 3; top?: Runner; by?: Runner; thing?: string }
   | { type: 'note'; text: string; top?: Runner; by?: Runner; minor?: boolean }
-  | { type: 'stunt' | 'goof' | 'spurt' | 'glare' | 'draw' | 'cut'; top: Runner }
+  /** 한꺼번에 변신한 사람들 */
+  | { type: 'stunt'; tops: Runner[] }
+  | { type: 'goof' | 'spurt' | 'glare' | 'draw' | 'cut'; top: Runner }
   | { type: 'title'; id: ArtId | 'blade'; top: Runner; title: string; name: string }
   | { type: 'surge'; top: Runner; kind: Mood }
   | { type: 'plow'; top: Runner; by: Runner; ahead: boolean }

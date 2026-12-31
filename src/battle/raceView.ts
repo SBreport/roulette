@@ -186,8 +186,8 @@ export class RaceView {
   /** 화면을 가르는 필살기 이름 */
   private _cut: { text: string; name: string; colors: [string, string]; age: number } | null = null;
   /** 맞은 자리의 번쩍임과, 친 사람 색으로 긋는 날아간 길 */
-  /** 변신한 사람. 변하는 순간 모두 멈추므로 시간은 따로 잰다 */
-  private _warp: { top: Runner; age: number; rank: number; pop: number } | null = null;
+  /** 변신한 사람들. 변하는 순간 모두 멈추므로 시간은 따로 잰다 */
+  private _warp: { age: number; list: { top: Runner; rank: number; pop: number }[] } | null = null;
   /** 터널 안이 캄캄해지고 나서 흐른 시간 */
   private _dark = -1;
   private _rings: { x: number; y: number; r: number; age: number }[] = [];
@@ -315,20 +315,24 @@ export class RaceView {
         this._sfx.slash();
         break;
       }
-      case 'stunt':
+      case 'stunt': {
         // 게임이라서 되는 일이니 크게 보여 준다: 번쩍하는 사이 이미 변해 있고, 앞사람들이 놀라 굳는다.
         this._hurry();
-        this._warp = { top: event.top, age: 0, rank: this._sim.order.indexOf(event.top), pop: 0 };
-        this._sim.order.slice(0, this._warp.rank).forEach((one) => this._feel(one, 'scared', 1.1));
+        const { tops } = event;
+        this._warp = { age: 0, list: tops.map((top) => ({ top, rank: this._sim.order.indexOf(top), pop: 0 })) };
+        this._sim.order.forEach((one) => !tops.includes(one) && this._feel(one, 'scared', 1.1));
         this._sfx.boom();
         this._sfx.crown(3);
         this._sfx.cheer(0.7);
         this._cheer = 1;
         this._flash = 0.8;
         this._jolt(0.3, 0.05);
-        this._burst(event.top.x, event.top.y, 14, 30, ['#ffffff', GOLD, this._dress(event.top).color], 190);
-        this._watch(event.top, 1.7, 1.2, 4);
+        for (const top of tops)
+          this._burst(top.x, top.y, 14, 30 / Math.sqrt(tops.length), ['#ffffff', GOLD, this._dress(top).color], 190);
+        if (tops.length === 1) this._watch(tops[0], 1.7, 1.2, 4);
+        else this._look = { ...this._around(tops, 1.5), left: 1.2, level: 4 };
         break;
+      }
       case 'shock': {
         const { x, y, power, hit } = event;
         this._rings.push({ x, y, r: power > 1 ? 105 : 60, age: 0 });
@@ -703,6 +707,14 @@ export class RaceView {
     this._look = { top, x: top.x, y: top.y, zoom, left, level };
   }
 
+  /** 여럿을 한 화면에 담는 자리와 배율 */
+  private _around(tops: Runner[], most: number) {
+    const xs = tops.map((top) => top.x);
+    const [from, to] = [Math.min(...xs), Math.max(...xs)];
+    const zoom = Math.min(most, (this._span * this._zoom) / (to - from + 150));
+    return { x: (from + to) / 2, y: DEPTH / 2, zoom };
+  }
+
   // 작은 부딪힘은 찌그러짐·불꽃·선·소리로만 보여 준다. 화면까지 흔들면 큰일이 묻힌다.
   private _smack(top: Runner, by: Runner | null, power: number) {
     const way = by
@@ -836,16 +848,19 @@ export class RaceView {
     if (this._warp) {
       const { _warp: warp } = this;
       warp.age += dt;
-      warp.pop = fade(warp.pop, 4);
-      const rank = sim.order.indexOf(warp.top);
-      if (rank < warp.rank) {
-        // 한 명 제칠 때마다 머리 위 순위가 바뀐다.
-        sim.order.slice(rank + 1, warp.rank + 1).forEach((one) => this._feel(one, 'scared', 0.9));
-        warp.pop = 1;
-        this._sfx.chime();
+      warp.list = warp.list.filter(({ top }) => top.mood && top.mood.kind in STUNTS);
+      for (const it of warp.list) {
+        it.pop = fade(it.pop, 4);
+        const rank = sim.order.indexOf(it.top);
+        if (rank < it.rank) {
+          // 한 명 제칠 때마다 머리 위 순위가 바뀐다.
+          sim.order.slice(rank + 1, it.rank + 1).forEach((one) => this._feel(one, 'scared', 0.9));
+          it.pop = 1;
+          this._sfx.chime();
+        }
+        it.rank = rank;
       }
-      warp.rank = rank;
-      if (!warp.top.mood || !(warp.top.mood.kind in STUNTS)) this._warp = null;
+      if (warp.list.length === 0) this._warp = null;
     }
     const { art } = sim.show;
     if (art?.step === 'cast' && Math.random() < dt * 40) {
@@ -1009,7 +1024,11 @@ export class RaceView {
       const x = Math.max(lead - wide * 0.12, Math.min(lead + wide * 0.04, tail - 34 + wide / 2 - chase)) + chase;
       aim = { x: Math.min(sim.goal + 40, x), y: DEPTH / 2, zoom };
       // 변신한 사람은 다 풀릴 때까지 따라간다.
-      if (this._warp) aim = { x: this._warp.top.x + wide * 0.1, y: this._warp.top.y, zoom: Math.max(zoom, 1.15) };
+      if (this._warp) {
+        const tops = this._warp.list.map(({ top }) => top);
+        const all = this._around(tops, 1.15);
+        aim = { x: all.x + wide * 0.1, y: tops.length > 1 ? all.y : tops[0].y, zoom: Math.max(zoom, all.zoom) };
+      }
       // 필살기와 소동만 화면을 통째로 가져간다. 다른 일은 어둡게 둘러 짚어 줄 뿐, 카메라는 그대로 둔다.
       if (this._look?.level === 4)
         aim = { x: this._look.x + (this._look.top ? wide * 0.07 : 0), y: this._look.y, zoom: this._look.zoom };
@@ -2324,7 +2343,7 @@ export class RaceView {
 
   private _fights(top: Runner) {
     const { fight } = this._sim.show;
-    return this._warp?.top === top || (fight !== null && (fight.by === top || fight.top === top));
+    return this._warp?.list.some((it) => it.top === top) || (fight !== null && (fight.by === top || fight.top === top));
   }
 
   /** 한꺼번에 둘까지만 외친다. */
@@ -2371,10 +2390,12 @@ export class RaceView {
         this._name(ctx, top.name, x, py(top.y - top.z - this._lift(top) - 3), size, color);
       });
     ctx.globalAlpha = 1;
-    if (this._warp && this._warp.age > 0.9 && !this._offside(this._warp.top)) {
-      const { top, rank, pop } = this._warp;
+    const warps = this._warp && this._warp.age > 0.9 ? this._warp.list : [];
+    const large = warps.length > 1 ? 1.2 : 2.1; // 여럿이면 글씨가 서로 덮지 않게 작게
+    for (const { top, rank, pop } of warps) {
+      if (this._offside(top)) continue;
       const high = top.mood?.kind === 'legs' ? 132 : top.mood?.kind === 'rotor' || top.mood?.kind === 'plane' ? 88 : 60;
-      this._name(ctx, `${rank + 1}위`, px(top.x), py(top.y - top.z - high), size * (2.1 + pop * 1.1), GOLD);
+      this._name(ctx, `${rank + 1}위`, px(top.x), py(top.y - top.z - high), size * large * (1 + pop * 0.5), GOLD);
     }
     // 말풍선은 이름보다 위에. 둘이 붙어 외치면 한 줄 위로 비켜 띄운다.
     const big = size * 1.05;

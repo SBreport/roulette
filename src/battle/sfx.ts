@@ -362,12 +362,6 @@ export class BattleSfx {
     this._tone('sine', freq, freq * 1.25, 0.08, 0.16);
   }
 
-  /** 사다리를 타고 또로로. at 0~1 */
-  trickle(at: number) {
-    const freq = 1500 - at * 900;
-    this._tone('triangle', freq, freq * 0.85, 0.07, 0.09);
-  }
-
   /** 나무 뚜껑: 탁. 정적 속에서도 들린다 */
   clack() {
     this._tone('square', 240, 90, 0.07, 0.25, 0, this._master);

@@ -17,19 +17,7 @@ function play(total, dummies, above, last) {
     dummies
   );
   const n = total + dummies;
-  // 사다리는 start 전에도 내려온다.
-  for (let i = 0; i < 250; i++) sim.step(DT);
-  assert.equal(sim.phase, 'ready', '사다리가 안 끝난다');
-  assert.deepEqual(sim.ladder.paths.map((path) => path[path.length - 1] + 1), sim.tops.map((top) => top.number));
-  for (const [who, path] of sim.ladder.paths.entries()) {
-    for (let layer = 0; layer < sim.ladder.layers; layer++) {
-      const step = path[layer + 1] - path[layer];
-      const at = Math.min(path[layer], path[layer + 1]);
-      const rung = sim.ladder.rungs.some((r) => r.layer === layer && r.at === at);
-      assert(step === 0 ? true : Math.abs(step) === 1 && rung, `사다리 길이 틀림 ${who}`);
-    }
-  }
-  assert.deepEqual(sim.tops.map((top) => top.number).sort((a, b) => a - b), Array.from({ length: n }, (_, i) => i + 1));
+  assert.deepEqual(sim.tops.map((top) => top.slot).sort((a, b) => a - b), Array.from({ length: n }, (_, i) => i));
   sim.events.length = 0;
 
   const people = sim.tops.filter((top) => !top.dummy);
@@ -99,7 +87,7 @@ function play(total, dummies, above, last) {
       if (event.top.dummy) assert.equal(event.rank, 0);
       else {
         assert.equal(event.rank, Object.keys(ranks).length + 1, '1위부터 차례가 아니다');
-        ranks[event.rank] = event.top.number;
+        ranks[event.rank] = event.top.slot;
       }
     }
   };
@@ -147,23 +135,23 @@ function play(total, dummies, above, last) {
       assert.equal(scoreOf(top), caught.get(top) + extras.get(top) + golds.get(top) * GOLD_WORTH, '합계');
     }
     const scores = people.map(scoreOf).sort((a, b) => b - a);
-    people.forEach((top) => assert.equal(scoreOf(top), scores[Object.values(ranks).indexOf(top.number)], '순위가 합계 순이 아니다'));
+    people.forEach((top) => assert.equal(scoreOf(top), scores[Object.values(ranks).indexOf(top.slot)], '순위가 합계 순이 아니다'));
     for (const cut of [above, last])
       if (cut > 0 && cut < total) assert(scores[cut - 1] > scores[cut], '경계 동점이 남았다');
   }
-  const first = people.find((top) => top.number === ranks[1]);
+  const first = people.find((top) => top.slot === ranks[1]);
   return {
     seconds,
     ranks,
     most,
     picks,
-    caught: [...sim.tops].sort((a, b) => a.number - b.number).map((top) => caught.get(top)),
+    caught: [...sim.tops].sort((a, b) => a.slot - b.slot).map((top) => caught.get(top)),
     tie: picks.length > 0,
     bare: first ? first.gold === 0 : false,
   };
 }
 
-/** 사다리가 다 내려오기 전에 시작한 판들에서, 명단 몇 번째 사람이 target 위를 했는지 */
+/** 명단 몇 번째 사람이 target 위를 했는지 */
 function playOrder(above, last, target) {
   const sim = new PachinkoSim(
     Array.from({ length: 10 }, (_, i) => ({ name: `P${i}`, hue: 0 })),
@@ -247,7 +235,7 @@ async function main() {
       count: Math.min(CHUNK, sizes[at] - i * CHUNK),
     }))
   );
-  // 명단 순번별: 사다리 번호와 따로, 이름 순서로 당첨이 고른지
+  // 명단 순번별: 자리와 따로, 이름 순서로 당첨이 고른지
   const ORDERS = [
     [0, 1, 1, '1등'],
     [9, 10, 10, '뒤에서 1명'],
@@ -277,12 +265,12 @@ async function main() {
     )
   );
 
-  // 사다리가 내려오기 전에 시작해도 다 선 뒤 이어 간다. 긴 프레임도 함께 본다.
+  // 사람이 없거나 적어도, 프레임이 길어도 끝난다.
   for (const total of [0, 1, 2, 10]) {
     const sim = new PachinkoSim(Array.from({ length: total }, (_, i) => ({ name: `P${i}`, hue: 0 })), 0);
     sim.start(0, Math.min(1, total));
     for (let i = 0; !sim.done; i++) {
-      assert(i < 1000, '먼저 시작하면 끝나지 않음');
+      assert(i < 1000, '긴 프레임에서 끝나지 않음');
       sim.step(0.25);
     }
     assert.equal(sim.events.filter((e) => e.type === 'done').length, 1);
@@ -316,11 +304,11 @@ async function main() {
       if (bare < 15 || bare > 35) missed.push(`${label} 금구슬 없이 1등 ${bare}%`);
     }
     if (total !== 10 || dummies) continue;
-    // 1등 뽑기는 1등, 뒤에서 1명은 꼴찌가 당첨. 명단 순번과 사다리 번호 둘 다 본다.
+    // 1등 뽑기는 1등, 뒤에서 1명은 꼴찌가 당첨. 명단 순번과 자리 번호 둘 다 본다.
     const target = above === 9 ? 10 : above === 0 && last === 1 ? 1 : 0;
     if (!target) continue;
     const byNumber = Array(total).fill(0);
-    for (const run of runs) byNumber[run.ranks[target] - 1]++;
+    for (const run of runs) byNumber[run.ranks[target]]++;
     const a = chiOf(byNumber);
     console.log(`  번호별 당첨 ${byNumber.join(' ')} (카이제곱 ${a.toFixed(1)}, ${runs.length}판)`);
     if (a >= 27.9) missed.push(`${label} 번호별 당첨 ${a.toFixed(1)}`);
