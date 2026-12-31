@@ -135,6 +135,7 @@ export class PachinkoView {
   private _reveal = -1; // 투명해지기 시작한 시각
   private _tallied = 0; // 마지막으로 숫자가 오른 시각
   private _tie: Catcher[] = [];
+  private _tieAt = -1; // '동점!'을 띄운 시각. 갈리면 -1
   private _flashed = false;
   private _minds = new Map<Catcher, Mind>();
   /** 순위가 정해진 사람. 꽝은 0 */
@@ -153,6 +154,7 @@ export class PachinkoView {
   private _liftTo = 0;
   private _long = false; // 폰처럼 길쭉한 화면. 탑을 두 개씩 높이 쌓는다
   private _silver = marble(8, '#ffffff', '#c9d2e4', '#5d6786');
+  private _lucky = marble(8, '#ffffff', '#c9d2e4', '#5d6786', 8); // 동점을 가르는 은구슬
   private _golden = marble(8, '#fffbe0', '#ffd23f', '#a86a00', 8);
   private _bead = marble(8, '#fffbe0', '#ffd23f', '#a86a00'); // 빛무리 없는 금구슬
   private _basket = this._weave();
@@ -274,11 +276,20 @@ export class PachinkoView {
         break;
       case 'tie':
         this._tie = event.tops;
+        this._tieAt = this._clock;
         this._sfx.heart();
+        break;
+      case 'hop':
+        this._mind(event.top).smack = this._clock;
+        this._feel(event.top, 'hurt', 0.6);
+        this._sfx.goldPing(event.step * 2);
+        this._sfx.clack();
         break;
       case 'extra':
         // 위에서 탑 위로 이미 떨어져 있으므로 바구니에서 다시 튀어나오지 않는다.
         this._stack(event.top, false, -9);
+        this._tieAt = -1;
+        this._feel(event.top, 'joy', 1.4);
         this._sfx.tally(8, true);
         break;
       case 'out': {
@@ -471,6 +482,10 @@ export class PachinkoView {
     ctx.restore();
 
     this._drawCount(ctx, width, height);
+    if (this._tieAt >= 0) {
+      const pop = 1 + 0.5 * jiggle(this._clock - this._tieAt, 9, 22);
+      this._text(ctx, '동점!', width / 2, height * 0.2, clamp(width * 0.09, 40 * ui, 80 * ui) * pop, GOLD);
+    }
     if (over) this._drawWinners(ctx, width, height, winners);
     if (this._flash > 0) {
       ctx.fillStyle = `rgba(255, 244, 200, ${(this._flash / FLASH_TIME) * 0.7})`;
@@ -820,20 +835,26 @@ export class PachinkoView {
     ctx.globalAlpha = 1;
   }
 
-  /** 동점을 가르는 구슬. 동점자 사이에서 망설이다 한 사람에게 간다 */
+  /** 동점을 가르는 구슬. 동점자들의 탑 위를 튀어 다니다 한 사람에게 멎는다 */
   private _drawExtra(ctx: Ctx, squeeze: number) {
     const extra = this._sim.extra;
     if (!extra) return;
-    const mouth = this._mouths.get(extra.top);
-    if (!mouth) return;
     const { sl } = this._now;
+    const peak = (top: Catcher) => {
+      const { x, y } = this._mouths.get(top) ?? { x: 0, y: 0 };
+      return { x, y: y - 3 * sl - (this._high(top) + BEAD / 2) * sl * squeeze };
+    };
     const k = clamp(extra.t);
-    const tied = this._tie.length ? this._tie : [extra.top];
-    const middle = tied.reduce((sum, top) => sum + (this._mouths.get(top)?.x ?? mouth.x), 0) / tied.length;
-    const end = mouth.y - 3 * sl - (this._high(extra.top) + BEAD / 2) * sl * squeeze;
-    const from = end - 110 * sl;
-    const size = Math.max(9, BEAD * 1.6 * sl);
-    ctx.drawImage(this._silver, lerp(middle, mouth.x, k * k) - size / 2, lerp(from, end, k * k) - size / 2, size, size);
+    const to = peak(extra.top);
+    let { x, y } = to;
+    if (extra.from) {
+      const from = peak(extra.from);
+      const up = Math.max(34 * sl, Math.abs(to.x - from.x) * 0.22);
+      x = lerp(from.x, to.x, k);
+      y = lerp(from.y, to.y, k) - up * 4 * k * (1 - k);
+    } else y -= 110 * sl * (1 - k * k);
+    const size = Math.max(9, BEAD * 1.6 * sl) * 2; // 빛무리까지
+    ctx.drawImage(this._lucky, x - size / 2, y - size / 2, size, size);
   }
 
   /** 금구슬을 받은 바구니 위로 +10 이 잠깐 떠오른다 */

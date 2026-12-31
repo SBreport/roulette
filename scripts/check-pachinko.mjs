@@ -45,6 +45,7 @@ function play(total, dummies, above, last, shape) {
   const counts = [];
   const picks = []; // 동점 추가 구슬: 뽑힌 사람이 자리 순, 명단 순으로 어디쯤인지
   let tied = null;
+  let hops = 0;
   let seconds = 0;
   let dones = 0;
   let hushes = 0;
@@ -85,8 +86,14 @@ function play(total, dummies, above, last, shape) {
         assert(tied === null && event.tops.length > 1, '동점 알림이 이상하다');
         assert(event.tops.every((top) => !top.dummy && scoreOf(top) === scoreOf(event.tops[0])), '동점이 아니다');
         tied = event.tops;
+        hops = 0;
+      }
+      if (event.type === 'hop') {
+        assert(tied?.includes(event.top), '동점자가 아닌 사람 위에서 튀었다');
+        assert.equal(event.step, ++hops, 'hop 이 이어지지 않는다');
       }
       if (event.type === 'extra') {
+        assert(hops > 0, '튀지 않고 들어갔다');
         assert(tied?.includes(event.top), '동점자가 아닌 사람에게 추가 구슬');
         for (const key of ['slot', 'id']) {
           const order = [...tied].sort((a, b) => a[key] - b[key]);

@@ -96,6 +96,8 @@ export type PachinkoEvent =
   | { type: 'bonus'; top: Catcher }
   /** 당첨 경계에서 동점. 추가 구슬로 가른다 */
   | { type: 'tie'; tops: Catcher[] }
+  /** 추가 구슬이 이 사람 위에서 튕겨 나갔다. step 은 1부터 */
+  | { type: 'hop'; top: Catcher; step: number }
   | { type: 'extra'; top: Catcher }
   /** 순위 확정. 꽝은 rank 0 */
   | { type: 'out'; top: Catcher; rank: number }
@@ -128,7 +130,6 @@ const FADE = 0.8;
 const TALLY = 4.1;
 const BONUS_GAP = 0.8;
 const TIE_WAIT = 0.6;
-const EXTRA_FALL = 0.7;
 const OUT_WAIT = 0.5;
 const DONE_WAIT = 1.2;
 /** 못판의 치수. 모두 배율 k 를 곱한다. 못판 높이가 BOARD 일 때 k=1 */
@@ -183,8 +184,8 @@ export class PachinkoSim {
   running = false;
   done = false;
   phase: 'ready' | 'count' | 'pour' | 'gold' | 'reveal' = 'ready';
-  /** 동점을 가르는 구슬이 떨어지는 중. t 는 0~1 */
-  extra: { top: Catcher; t: number } | null = null;
+  /** 동점을 가르는 구슬이 from 에게서 top 에게 뛰는 중. t 는 0~1, 처음 떨어질 때 from 은 null */
+  extra: { from: Catcher | null; top: Catcher; t: number } | null = null;
   width = 0;
   tall = BOARD;
   slots = 0;
@@ -817,15 +818,25 @@ export class PachinkoSim {
       this.events.push({ type: 'bonus', top });
     }
 
-    for (let tied = this._tied(); tied; tied = this._tied()) {
+    for (let tied = this._tied(), round = 0; tied; tied = this._tied(), round++) {
       yield BONUS_GAP;
       this.events.push({ type: 'tie', tops: tied });
       yield TIE_WAIT;
+      // 받을 사람을 똑같은 확률로 먼저 뽑는다. 튀는 길은 보여 주기만 한다. 또 동점이면 짧게.
       const top = tied[int(0, tied.length - 1)];
-      this.extra = { top, t: 0 };
-      for (let past = 0; past < EXTRA_FALL; ) {
-        past += yield 0;
-        this.extra.t = Math.min(1, past / EXTRA_FALL);
+      const path = [top];
+      for (let left = round ? 1 : int(3, 5); left > 0; left--) {
+        const others = tied.filter((one) => one !== path[0]);
+        path.unshift(others[int(0, others.length - 1)]);
+      }
+      for (const [i, to] of path.entries()) {
+        if (i) this.events.push({ type: 'hop', top: path[i - 1], step: i });
+        this.extra = { from: path[i - 1] ?? null, top: to, t: 0 };
+        const time = i ? 0.26 + (0.2 * i) / (path.length - 1) : 0.4; // 갈수록 느려진다
+        for (let past = 0; past < time; ) {
+          past += yield 0;
+          this.extra.t = Math.min(1, past / time);
+        }
       }
       this.extra = null;
       top.count++;
